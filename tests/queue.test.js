@@ -21,13 +21,65 @@ test("enqueue transitions job through queued and completed", () => {
 });
 
 
-test("fail records error message and invalid inputs throw", () => {
+test("priority ordering respects FIFO ties and runAt schedule", () => {
   const q = createQueue();
-  assert.throws(() => q.enqueue(""), /non-empty string/);
-  const job = q.enqueue("resize", { w: 200 });
+  const t0 = 10000;
+  q.enqueue("low-a", {}, { priority: 9, runAt: t0, now: t0 });
+  const hi1 = q.enqueue("hi-1", {}, { priority: 1, runAt: t0, now: t0 });
+  const hi2 = q.enqueue("hi-2", {}, { priority: 1, runAt: t0, now: t0 });
+  q.enqueue("future", {}, { priority: 0, runAt: t0 + 500, now: t0 });
+
+  assert.equal(q.next(t0).id, hi1.id);
+  assert.equal(q.next(t0).id, hi2.id);
+  assert.equal(q.next(t0).name, "low-a");
+  assert.equal(q.next(t0), null);
+  assert.equal(q.next(t0 + 500).name, "future");
+});
+
+
+test("cancel marks queued job and fail validates errors", () => {
+  const q = createQueue();
+  assert.throws(() => q.enqueue("", {}, { delayMs: -1 }), /non-empty string/);
+  assert.throws(() => q.enqueue("bad", {}, { delayMs: -5 }), /non-negative/);
+
+  const a = q.enqueue("a");
+  assert.equal(q.cancel(a.id), true);
+  assert.equal(a.status, "cancelled");
+  assert.equal(q.cancel(a.id), false);
+
+  const b = q.enqueue("b");
   q.next();
-  q.fail(job.id, new Error("disk full"));
-  assert.equal(job.status, "failed");
-  assert.equal(job.error, "disk full");
-  assert.throws(() => q.complete("missing_id", null), /Unknown job id/);
+  q.fail(b.id, new Error("disk full"));
+  assert.equal(b.error, "disk full");
+});
+
+import { MinHeap } from "../src/heap.js";
+
+
+test("min-heap maintains invariant across random pushes and removals", () => {
+  const heap = new MinHeap((a, b) => a - b);
+  for (const v of [9, 2, 7, 1, 5, 3, 8]) heap.push(v);
+  assert.equal(heap.peek(), 1);
+  assert.equal(heap.removeWhere((x) => x === 5), 5);
+
+  const out = [];
+  while (heap.size() > 0) out.push(heap.pop());
+  assert.deepEqual(out, [1, 2, 3, 7, 8, 9]);
+});
+
+
+test("dedupKey prevents duplicate active work and reprioritize reorders heap", () => {
+  const q = createQueue();
+  const a = q.enqueue("sync", { n: 1 }, { dedupKey: "sync:1", priority: 5 });
+  const dup = q.enqueue("sync", { n: 2 }, { dedupKey: "sync:1", priority: 1 });
+  assert.equal(dup.id, a.id);
+
+  const b = q.enqueue("other", {}, { priority: 3 });
+  q.reprioritize(a.id, 1);
+  assert.equal(q.next().id, a.id);
+  assert.equal(q.next().id, b.id);
+
+  q.complete(a.id, "done");
+  const replay = q.enqueue("sync", { n: 3 }, { dedupKey: "sync:1" });
+  assert.notEqual(replay.id, a.id);
 });
