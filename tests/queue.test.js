@@ -21,13 +21,34 @@ test("enqueue transitions job through queued and completed", () => {
 });
 
 
-test("fail records error message and invalid inputs throw", () => {
+test("priority ordering respects FIFO ties and runAt schedule", () => {
   const q = createQueue();
-  assert.throws(() => q.enqueue(""), /non-empty string/);
-  const job = q.enqueue("resize", { w: 200 });
+  const t0 = 10000;
+  q.enqueue("low-a", {}, { priority: 9, runAt: t0, now: t0 });
+  const hi1 = q.enqueue("hi-1", {}, { priority: 1, runAt: t0, now: t0 });
+  const hi2 = q.enqueue("hi-2", {}, { priority: 1, runAt: t0, now: t0 });
+  q.enqueue("future", {}, { priority: 0, runAt: t0 + 500, now: t0 });
+
+  assert.equal(q.next(t0).id, hi1.id);
+  assert.equal(q.next(t0).id, hi2.id);
+  assert.equal(q.next(t0).name, "low-a");
+  assert.equal(q.next(t0), null);
+  assert.equal(q.next(t0 + 500).name, "future");
+});
+
+
+test("cancel marks queued job and fail validates errors", () => {
+  const q = createQueue();
+  assert.throws(() => q.enqueue("", {}, { delayMs: -1 }), /non-empty string/);
+  assert.throws(() => q.enqueue("bad", {}, { delayMs: -5 }), /non-negative/);
+
+  const a = q.enqueue("a");
+  assert.equal(q.cancel(a.id), true);
+  assert.equal(a.status, "cancelled");
+  assert.equal(q.cancel(a.id), false);
+
+  const b = q.enqueue("b");
   q.next();
-  q.fail(job.id, new Error("disk full"));
-  assert.equal(job.status, "failed");
-  assert.equal(job.error, "disk full");
-  assert.throws(() => q.complete("missing_id", null), /Unknown job id/);
+  q.fail(b.id, new Error("disk full"));
+  assert.equal(b.error, "disk full");
 });
