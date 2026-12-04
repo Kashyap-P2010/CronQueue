@@ -1,0 +1,11 @@
+{
+  "name": "cronqueue",
+  "version": "0.1.0",
+  "description": "Zero-dependency persistent job queue, cron scheduler, and DAG workflow runner",
+  "type": "module",
+  "main": "./src/index.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}
