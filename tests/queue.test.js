@@ -52,3 +52,17 @@ test("cancel marks queued job and fail validates errors", () => {
   q.fail(b.id, new Error("disk full"));
   assert.equal(b.error, "disk full");
 });
+
+import { MinHeap } from "../src/heap.js";
+
+
+test("min-heap maintains invariant across random pushes and removals", () => {
+  const heap = new MinHeap((a, b) => a - b);
+  for (const v of [9, 2, 7, 1, 5, 3, 8]) heap.push(v);
+  assert.equal(heap.peek(), 1);
+  assert.equal(heap.removeWhere((x) => x === 5), 5);
+
+  const out = [];
+  while (heap.size() > 0) out.push(heap.pop());
+  assert.deepEqual(out, [1, 2, 3, 7, 8, 9]);
+});
