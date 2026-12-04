@@ -66,3 +66,20 @@ test("min-heap maintains invariant across random pushes and removals", () => {
   while (heap.size() > 0) out.push(heap.pop());
   assert.deepEqual(out, [1, 2, 3, 7, 8, 9]);
 });
+
+
+test("dedupKey prevents duplicate active work and reprioritize reorders heap", () => {
+  const q = createQueue();
+  const a = q.enqueue("sync", { n: 1 }, { dedupKey: "sync:1", priority: 5 });
+  const dup = q.enqueue("sync", { n: 2 }, { dedupKey: "sync:1", priority: 1 });
+  assert.equal(dup.id, a.id);
+
+  const b = q.enqueue("other", {}, { priority: 3 });
+  q.reprioritize(a.id, 1);
+  assert.equal(q.next().id, a.id);
+  assert.equal(q.next().id, b.id);
+
+  q.complete(a.id, "done");
+  const replay = q.enqueue("sync", { n: 3 }, { dedupKey: "sync:1" });
+  assert.notEqual(replay.id, a.id);
+});
