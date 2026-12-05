@@ -1,0 +1,233 @@
+import { MinHeap } from "./heap.js";
+import { JOB_STATUSES, createJobRecord, transitionJob } from "./job.js";
+
+function compareReady(a, b) {
+  if (a.priority !== b.priority) return a.priority - b.priority;
+  return a.seq - b.seq;
+}
+
+
+export class JobQueue {
+  constructor(opts = {}) {
+    const conc = opts.concurrency === undefined ? 1 : Number(opts.concurrency);
+    if (!Number.isInteger(conc) || conc < 1) {
+      throw new Error("[CronQueue] concurrency must be an integer >= 1");
+    }
+    this.concurrency = conc;
+    this.pollIntervalMs = Math.max(5, Number(opts.pollIntervalMs || 25));
+    this._byId = new Map();
+    this._activeDedup = new Map();
+    this._handlers = new Map();
+    this._readyHeap = new MinHeap(compareReady, (j) => j.id);
+    this._delayedHeap = new MinHeap((a, b) => (a.runAt - b.runAt) || compareReady(a, b), (j) => j.id);
+    this._seq = 0;
+    this._activeCount = 0;
+    this._running = false;
+    this._paused = false;
+    this._timer = null;
+    this._drainWaiters = [];
+  }
+
+  process(name, handler) {
+    if (!name || typeof handler !== "function") {
+      throw new Error("[CronQueue] process() expects a job name and handler function");
+    }
+    this._handlers.set(name, handler);
+    return this;
+  }
+
+  _promoteDelayed(now) {
+    while (this._delayedHeap.size() > 0 && this._delayedHeap.peek().runAt <= now) {
+      const job = this._delayedHeap.pop();
+      if (job.status === JOB_STATUSES.QUEUED) {
+        this._readyHeap.push(job);
+      }
+    }
+  }
+
+  enqueue(name, payload = {}, opts = {}) {
+    const now = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
+    if (opts.dedupKey) {
+      const existingId = this._activeDedup.get(String(opts.dedupKey));
+      if (existingId && this._byId.has(existingId)) {
+        const existing = this._byId.get(existingId);
+        if (existing.status === JOB_STATUSES.QUEUED || existing.status === JOB_STATUSES.ACTIVE) {
+          return existing;
+        }
+      }
+    }
+    const seq = ++this._seq;
+    const record = createJobRecord(name, payload, opts, seq, now);
+    if (this._byId.has(record.id)) {
+      throw new Error(`[CronQueue] Duplicate job id: '${record.id}'`);
+    }
+    this._byId.set(record.id, record);
+    if (record.dedupKey) this._activeDedup.set(record.dedupKey, record.id);
+    if (record.runAt <= now) {
+      this._readyHeap.push(record);
+    } else {
+      this._delayedHeap.push(record);
+    }
+    this._schedulePump();
+    return record;
+  }
+
+  reprioritize(id, nextPriority) {
+    const job = this._byId.get(id);
+    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    if (!Number.isFinite(nextPriority)) throw new Error("[CronQueue] priority must be finite");
+    job.priority = Number(nextPriority);
+    this._readyHeap.updateKey(id);
+    return job;
+  }
+
+  next(now = Date.now()) {
+    this._promoteDelayed(now);
+    const job = this._readyHeap.pop();
+    if (!job) return null;
+    job.startedAt = now;
+    job.attempts += 1;
+    return transitionJob(job, JOB_STATUSES.ACTIVE, {}, now);
+  }
+
+  cancel(id) {
+    const job = this._byId.get(id);
+    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    if (job.status !== JOB_STATUSES.QUEUED) return false;
+    transitionJob(job, JOB_STATUSES.CANCELLED);
+    this._readyHeap.removeByKey(id);
+    this._delayedHeap.removeByKey(id);
+    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    this._checkDrain();
+    return true;
+  }
+
+  complete(id, result) {
+    const job = this._byId.get(id);
+    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    job.finishedAt = Date.now();
+    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    return transitionJob(job, JOB_STATUSES.COMPLETED, { result }, job.finishedAt);
+  }
+
+  fail(id, err) {
+    const job = this._byId.get(id);
+    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    job.finishedAt = Date.now();
+    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    const msg = err instanceof Error ? err.message : String(err);
+    return transitionJob(job, JOB_STATUSES.FAILED, { error: msg }, job.finishedAt);
+  }
+
+  start() {
+    this._running = true;
+    this._paused = false;
+    this._pump();
+    return this;
+  }
+
+  pause() {
+    this._paused = true;
+    return this;
+  }
+
+  resume() {
+    this._paused = false;
+    if (this._running) this._pump();
+    return this;
+  }
+
+  stop() {
+    this._running = false;
+    if (this._timer) {
+      clearTimeout(this._timer);
+      this._timer = null;
+    }
+    return this;
+  }
+
+  async drain() {
+    if (this._activeCount === 0 && this.size() === 0) return;
+    return new Promise((resolve) => {
+      this._drainWaiters.push(resolve);
+    });
+  }
+
+  _schedulePump() {
+    if (!this._running || this._paused) return;
+    if (this._timer) return;
+    this._timer = setTimeout(() => {
+      this._timer = null;
+      this._pump();
+    }, 0);
+  }
+
+  _pump() {
+    if (!this._running || this._paused) return;
+    const now = Date.now();
+    while (this._activeCount < this.concurrency) {
+      const job = this.next(now);
+      if (!job) break;
+      this._runJob(job);
+    }
+    if (this._delayedHeap.size() > 0 && !this._timer) {
+      const wait = Math.max(5, Math.min(this.pollIntervalMs, this._delayedHeap.peek().runAt - Date.now()));
+      this._timer = setTimeout(() => {
+        this._timer = null;
+        this._pump();
+      }, wait);
+    }
+    this._checkDrain();
+  }
+
+  async _runJob(job) {
+    const handler = this._handlers.get(job.name);
+    if (!handler) {
+      this.fail(job.id, new Error(`[CronQueue] No handler registered for '${job.name}'`));
+      this._checkDrain();
+      return;
+    }
+    this._activeCount += 1;
+    try {
+      const out = await handler(job);
+      this.complete(job.id, out);
+    } catch (err) {
+      this.fail(job.id, err);
+    } finally {
+      this._activeCount -= 1;
+      if (this._running && !this._paused) this._pump();
+      this._checkDrain();
+    }
+  }
+
+  _checkDrain() {
+    if (this._activeCount === 0 && this.size() === 0 && this._drainWaiters.length > 0) {
+      const waiters = this._drainWaiters.splice(0, this._drainWaiters.length);
+      for (const resolve of waiters) resolve();
+    }
+  }
+
+  clearCompleted() {
+    let removed = 0;
+    for (const [id, job] of this._byId.entries()) {
+      if (job.status === JOB_STATUSES.COMPLETED || job.status === JOB_STATUSES.CANCELLED) {
+        this._byId.delete(id);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  get(id) {
+    return this._byId.get(id) || null;
+  }
+
+  size() {
+    return this._readyHeap.size() + this._delayedHeap.size();
+  }
+}
+
+
+export function createQueue(opts = {}) {
+  return new JobQueue(opts);
+}
