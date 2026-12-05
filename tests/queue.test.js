@@ -83,3 +83,28 @@ test("dedupKey prevents duplicate active work and reprioritize reorders heap", (
   const replay = q.enqueue("sync", { n: 3 }, { dedupKey: "sync:1" });
   assert.notEqual(replay.id, a.id);
 });
+
+
+test("worker executes concurrent jobs and resolves drain", async () => {
+  const q = createQueue({ concurrency: 2 });
+  const done = [];
+  q.process("work", async (job) => {
+    await new Promise((r) => setTimeout(r, 10));
+    done.push(job.payload.n);
+    return job.payload.n * 2;
+  });
+
+  const j1 = q.enqueue("work", { n: 1 }, { priority: 2 });
+  const j2 = q.enqueue("work", { n: 2 }, { priority: 1 });
+  const j3 = q.enqueue("work", { n: 3 }, { priority: 3 });
+
+  q.start();
+  await q.drain();
+  q.stop();
+
+  assert.equal(done.length, 3);
+  assert.equal(j1.result, 2);
+  assert.equal(j2.result, 4);
+  assert.equal(j3.result, 6);
+  assert.equal(q.clearCompleted(), 3);
+});
