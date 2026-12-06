@@ -89,5 +89,12 @@ export function parseCron(expr, opts = {}) {
     const spec = FIELD_BOUNDS[i];
     parsed[spec.name] = parseFieldToken(parts[offset + i], spec.min, spec.max, spec.name);
   }
+  const MAX_DAYS_BY_MONTH = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (!parsed.domWildcard && parsed.dowWildcard) {
+    const reachable = parsed.month.some((m) => parsed.dayOfMonth.some((d) => d <= MAX_DAYS_BY_MONTH[m]));
+    if (!reachable) {
+      throw new Error(`[CronQueue] Impossible day-of-month/month combination in '${expr.trim()}'`);
+    }
+  }
   return parsed;
 }

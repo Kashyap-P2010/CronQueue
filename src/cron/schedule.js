@@ -30,6 +30,7 @@ export class CronSchedule {
     return this.spec.hasSeconds ? 1000 : 60000;
   }
 
+  // todo cache compiled month bitmasks across long calendar horizons
   nextRun(fromDate = new Date()) {
     const startMs = fromDate instanceof Date ? fromDate.getTime() : Number(fromDate);
     const stepMs = this._stepMs();

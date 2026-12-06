@@ -75,3 +75,9 @@ test("6-field seconds cron and tzOffsetMinutes compute shifted UTC instants", ()
   const utc = istDaily.nextRun(new Date("2025-05-01T00:00:00Z"));
   assert.equal(utc.toISOString(), "2025-05-01T03:30:00.000Z");
 });
+
+
+test("impossible calendar combinations throw immediately", () => {
+  assert.throws(() => parseCron("0 0 31 2 *"), /Impossible day-of-month/);
+  assert.throws(() => parseCron("0 0 31 4,6 *"), /Impossible day-of-month/);
+});
