@@ -1,5 +1,7 @@
 import { expandCronMacro, normalizeCronToken } from "./lexer.js";
 
+const SECOND_BOUND = { name: "second", min: 0, max: 59 };
+
 const FIELD_BOUNDS = [
   { name: "minute", min: 0, max: 59 },
   { name: "hour", min: 0, max: 23 },
@@ -67,20 +69,25 @@ function parseFieldToken(rawToken, min, max, name) {
 }
 
 
-export function parseCron(expr) {
+export function parseCron(expr, opts = {}) {
   const expanded = expandCronMacro(expr);
   const parts = expanded.split(/\s+/);
-  if (parts.length !== 5) {
-    throw new Error(`[CronQueue] Expected 5 cron fields, got ${parts.length}`);
+  const allowSeconds = Boolean(opts.seconds);
+  if (parts.length !== 5 && !(allowSeconds && parts.length === 6)) {
+    throw new Error(`[CronQueue] Expected ${allowSeconds ? '5 or 6' : '5'} cron fields, got ${parts.length}`);
   }
+  const hasSeconds = parts.length === 6;
+  const offset = hasSeconds ? 1 : 0;
   const parsed = {
     source: expr.trim(),
-    domWildcard: parts[2] === "*",
-    dowWildcard: parts[4] === "*"
+    hasSeconds,
+    second: hasSeconds ? parseFieldToken(parts[0], SECOND_BOUND.min, SECOND_BOUND.max, SECOND_BOUND.name) : [0],
+    domWildcard: parts[offset + 2] === "*",
+    dowWildcard: parts[offset + 4] === "*"
   };
   for (let i = 0; i < 5; i += 1) {
     const spec = FIELD_BOUNDS[i];
-    parsed[spec.name] = parseFieldToken(parts[i], spec.min, spec.max, spec.name);
+    parsed[spec.name] = parseFieldToken(parts[offset + i], spec.min, spec.max, spec.name);
   }
   return parsed;
 }

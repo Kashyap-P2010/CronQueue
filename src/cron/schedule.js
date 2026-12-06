@@ -1,6 +1,7 @@
 import { parseCron } from "./parser.js";
 
-function matchesDateParts(spec, min, hr, dom, mon, dow) {
+function matchesDateParts(spec, sec, min, hr, dom, mon, dow) {
+  if (spec.hasSeconds && !spec.second.includes(sec)) return false;
   if (!spec.minute.includes(min)) return false;
   if (!spec.hour.includes(hr)) return false;
   if (!spec.month.includes(mon)) return false;
@@ -16,32 +17,45 @@ function matchesDateParts(spec, min, hr, dom, mon, dow) {
 
 export class CronSchedule {
   constructor(expr, opts = {}) {
-    this.spec = typeof expr === "string" ? parseCron(expr) : expr;
-    this.maxSearchMinutes = Math.max(1000, Number(opts.maxSearchMinutes || 60 * 24 * 366 * 4));
+    this.spec = typeof expr === "string" ? parseCron(expr, opts) : expr;
+    this.tzOffsetMinutes = Number(opts.tzOffsetMinutes || 0);
+    if (!Number.isFinite(this.tzOffsetMinutes) || Math.abs(this.tzOffsetMinutes) > 840) {
+      throw new Error("[CronQueue] tzOffsetMinutes must be within [-840..840]");
+    }
+    const defaultHorizon = this.spec.hasSeconds ? 60 * 60 * 24 * 35 : 60 * 24 * 366 * 4;
+    this.maxSteps = Math.max(1000, Number(opts.maxSteps || defaultHorizon));
+  }
+
+  _stepMs() {
+    return this.spec.hasSeconds ? 1000 : 60000;
   }
 
   nextRun(fromDate = new Date()) {
     const startMs = fromDate instanceof Date ? fromDate.getTime() : Number(fromDate);
-    // Start strictly at the next whole minute boundary
-    let curMs = Math.floor(startMs / 60000) * 60000 + 60000;
-    const limitMs = curMs + this.maxSearchMinutes * 60000;
+    const stepMs = this._stepMs();
+    const tzMs = this.tzOffsetMinutes * 60000;
+    let curMs = Math.floor(startMs / stepMs) * stepMs + stepMs;
 
-    while (curMs <= limitMs) {
-      const d = new Date(curMs);
-      const mon = d.getUTCMonth() + 1;
+    for (let step = 0; step <= this.maxSteps; step += 1) {
+      const local = new Date(curMs + tzMs);
+      const mon = local.getUTCMonth() + 1;
       if (!this.spec.month.includes(mon)) {
-        const nextMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0);
-        curMs = Math.max(curMs + 60000, nextMonth);
+        const nextMonthLocal = Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 1, 0, 0, 0, 0);
+        curMs = Math.max(curMs + stepMs, nextMonthLocal - tzMs);
         continue;
       }
-      const dom = d.getUTCDate();
-      const dow = d.getUTCDay();
-      const hr = d.getUTCHours();
-      const min = d.getUTCMinutes();
-      if (matchesDateParts(this.spec, min, hr, dom, mon, dow)) {
+      if (matchesDateParts(
+        this.spec,
+        local.getUTCSeconds(),
+        local.getUTCMinutes(),
+        local.getUTCHours(),
+        local.getUTCDate(),
+        mon,
+        local.getUTCDay()
+      )) {
         return new Date(curMs);
       }
-      curMs += 60000;
+      curMs += stepMs;
     }
     throw new Error(`[CronQueue] No matching run found within search horizon for '${this.spec.source}'`);
   }
@@ -62,22 +76,24 @@ export class CronSchedule {
 
   prevRun(fromDate = new Date()) {
     const startMs = fromDate instanceof Date ? fromDate.getTime() : Number(fromDate);
-    let curMs = Math.ceil(startMs / 60000) * 60000 - 60000;
-    const minMs = curMs - this.maxSearchMinutes * 60000;
+    const stepMs = this._stepMs();
+    const tzMs = this.tzOffsetMinutes * 60000;
+    let curMs = Math.ceil(startMs / stepMs) * stepMs - stepMs;
 
-    while (curMs >= minMs) {
-      const d = new Date(curMs);
+    for (let step = 0; step <= this.maxSteps; step += 1) {
+      const local = new Date(curMs + tzMs);
       if (matchesDateParts(
         this.spec,
-        d.getUTCMinutes(),
-        d.getUTCHours(),
-        d.getUTCDate(),
-        d.getUTCMonth() + 1,
-        d.getUTCDay()
+        local.getUTCSeconds(),
+        local.getUTCMinutes(),
+        local.getUTCHours(),
+        local.getUTCDate(),
+        local.getUTCMonth() + 1,
+        local.getUTCDay()
       )) {
         return new Date(curMs);
       }
-      curMs -= 60000;
+      curMs -= stepMs;
     }
     throw new Error(`[CronQueue] No previous matching run found for '${this.spec.source}'`);
   }

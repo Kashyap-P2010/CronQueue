@@ -61,3 +61,17 @@ test("CronSchedule finds leap-year Feb 29, nextRuns, and prevRun", () => {
     "2025-01-01T00:15:00.000Z"
   );
 });
+
+
+test("6-field seconds cron and tzOffsetMinutes compute shifted UTC instants", () => {
+  const every10s = createSchedule("*/10 * * * * *", { seconds: true });
+  const runs = every10s.nextRuns(2, new Date("2025-05-01T12:00:05Z"));
+  assert.deepEqual(
+    runs.map((d) => d.toISOString()),
+    ["2025-05-01T12:00:10.000Z", "2025-05-01T12:00:20.000Z"]
+  );
+
+  const istDaily = createSchedule("0 9 * * *", { tzOffsetMinutes: 330 });
+  const utc = istDaily.nextRun(new Date("2025-05-01T00:00:00Z"));
+  assert.equal(utc.toISOString(), "2025-05-01T03:30:00.000Z");
+});
