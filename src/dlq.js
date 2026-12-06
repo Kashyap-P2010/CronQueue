@@ -3,7 +3,9 @@ import { JOB_STATUSES, transitionJob } from "./job.js";
 
 export class DeadLetterQueue {
   constructor(opts = {}) {
-    this.maxSize = Math.max(1, Number(opts.maxSize || 500));
+    const cap = opts.maxSize === undefined ? 500 : Number(opts.maxSize);
+    if (!Number.isInteger(cap) || cap < 1) throw new Error('[CronQueue] DLQ maxSize must be an integer >= 1');
+    this.maxSize = cap;
     this._entries = new Map();
   }
 

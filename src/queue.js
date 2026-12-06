@@ -335,7 +335,13 @@ export class JobQueue {
     job.finishedAt = null;
     job.runAt = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
     transitionJob(job, JOB_STATUSES.QUEUED, {}, job.runAt);
-    if (job.dedupKey) this._activeDedup.set(job.dedupKey, job.id);
+    if (job.dedupKey) {
+      const existing = this._findByDedup(job.dedupKey);
+      if (existing && existing.id !== job.id && (existing.status === JOB_STATUSES.QUEUED || existing.status === JOB_STATUSES.ACTIVE)) {
+        throw new Error(`[CronQueue] Cannot replay '${job.id}': dedupKey '${job.dedupKey}' is already active`);
+      }
+      this._activeDedup.set(job.dedupKey, job.id);
+    }
     this._readyHeap.push(job);
     this._schedulePump();
     return job;

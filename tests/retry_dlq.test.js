@@ -79,3 +79,13 @@ test("exhausted jobs quarantine to DLQ and can be replayed cleanly", async () =>
   assert.equal(job.status, "completed");
   assert.deepEqual(job.result, { delivered: true });
 });
+
+
+test("replayDead refuses colliding active dedupKey", () => {
+  const q = createQueue();
+  const j1 = q.enqueue("sync", {}, { dedupKey: "k1", maxAttempts: 1 });
+  q.next();
+  q.fail(j1.id, new Error("err"));
+  q.enqueue("sync", {}, { dedupKey: "k1", maxAttempts: 1 });
+  assert.throws(() => q.replayDead(j1.id), /already active/);
+});
