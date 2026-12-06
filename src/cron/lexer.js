@@ -47,3 +47,8 @@ export function normalizeCronToken(raw, fieldName) {
   }
   return out;
 }
+
+
+export function hasCronMacro(expr) {
+  return typeof expr === "string" && expr.trim().startsWith("@");
+}

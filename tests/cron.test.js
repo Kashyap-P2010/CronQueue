@@ -31,3 +31,12 @@ test("parseCron expands macros, named aliases, and step expressions", () => {
   assert.deepEqual(biz.month, [1, 2, 3]);
   assert.deepEqual(biz.dayOfWeek, [1, 2, 3, 4, 5]);
 });
+
+
+test("dayOfWeek allows 5-7 and rejects zero step cleanly", () => {
+  const wknd = parseCron("0 12 * * 5-7");
+  assert.deepEqual(wknd.dayOfWeek, [0, 5, 6]);
+  assert.deepEqual(parseCron("0 12 * * 7").dayOfWeek, [0]);
+  assert.throws(() => parseCron("*/0 * * * *"), /Invalid step/);
+  assert.throws(() => parseCron("@hourly_extra"), /Unsupported cron macro/);
+});

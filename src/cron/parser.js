@@ -8,12 +8,12 @@ const FIELD_BOUNDS = [
   { name: "dayOfWeek", min: 0, max: 6 }
 ];
 
-function parseAtom(val, min, max, name) {
+function parseAtom(val, min, max, name, allowSevenAsZero = true) {
   const num = Number(val);
   if (!Number.isInteger(num)) {
     throw new Error(`[CronQueue] Invalid token '${val}' for ${name}`);
   }
-  const normalized = name === "dayOfWeek" && num === 7 ? 0 : num;
+  const normalized = allowSevenAsZero && name === "dayOfWeek" && num === 7 ? 0 : num;
   if (normalized < min || normalized > max) {
     throw new Error(`[CronQueue] Value '${val}' out of bounds [${min}..${max}] for ${name}`);
   }
@@ -43,7 +43,12 @@ function parseFieldToken(rawToken, min, max, name) {
     if (base.includes("-")) {
       const [rawStart, rawEnd] = base.split("-");
       const start = parseAtom(rawStart, min, max, name);
-      const end = parseAtom(rawEnd, min, max, name);
+      let end = Number(rawEnd);
+      if (name === "dayOfWeek" && end === 7 && start <= 7) {
+        for (let i = start; i <= 7; i += step) out.add(i % 7);
+        continue;
+      }
+      end = parseAtom(rawEnd, min, max, name);
       if (start > end) {
         throw new Error(`[CronQueue] Invalid range '${part}' for ${name}`);
       }
