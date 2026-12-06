@@ -23,6 +23,7 @@ export class JobQueue {
     this._activeDedup = new Map();
     this._activeControllers = new Map();
     this.dlq = new DeadLetterQueue({ maxSize: opts.dlqMaxSize || 500 });
+    this.limiter = opts.limiter || null;
     this._handlers = new Map();
     this._schedules = new Map();
     this._readyHeap = new MinHeap(compareReady, (j) => j.id);
@@ -149,7 +150,23 @@ export class JobQueue {
   next(now = Date.now()) {
     this.tickSchedules(now);
     this._promoteDelayed(now);
-    const job = this._readyHeap.pop();
+    if (this._readyHeap.size() === 0) return null;
+    let job = null;
+    if (this.limiter) {
+      const deferred = [];
+      while (this._readyHeap.size() > 0) {
+        const cand = this._readyHeap.pop();
+        const key = cand.groupKey || "__global__";
+        if (this.limiter.tryConsume(key, 1, now)) {
+          job = cand;
+          break;
+        }
+        deferred.push(cand);
+      }
+      for (const skipped of deferred) this._readyHeap.push(skipped);
+    } else {
+      job = this._readyHeap.pop();
+    }
     if (!job) return null;
     job.startedAt = now;
     job.attempts += 1;
@@ -258,8 +275,16 @@ export class JobQueue {
       if (!job) break;
       this._runJob(job);
     }
-    if (this._delayedHeap.size() > 0 && !this._timer) {
-      const wait = Math.max(5, Math.min(this.pollIntervalMs, this._delayedHeap.peek().runAt - Date.now()));
+    if (!this._timer && (this._delayedHeap.size() > 0 || (this.limiter && this._readyHeap.size() > 0))) {
+      let wait = this.pollIntervalMs;
+      if (this._delayedHeap.size() > 0) {
+        wait = Math.min(wait, Math.max(5, this._delayedHeap.peek().runAt - Date.now()));
+      }
+      if (this.limiter && this._readyHeap.size() > 0) {
+        const peeked = this._readyHeap.peek();
+        const w = this.limiter.waitTimeMs(peeked.groupKey || "__global__", 1, Date.now());
+        if (w > 0) wait = Math.min(wait, Math.max(5, w));
+      }
       this._timer = setTimeout(() => {
         this._timer = null;
         this._pump();
