@@ -120,3 +120,19 @@ test("priorityBoostMs ages starved low-priority jobs ahead of newer defaults", (
   assert.equal(picked.id, old.id);
   assert.equal(picked.priority, 4);
 });
+
+
+test("recurring cron schedule honors skip vs queue overlap policies", () => {
+  const q = createQueue();
+  const base = Date.UTC(2025, 0, 1, 0, 0, 0);
+  q.schedule("heartbeat", "* * * * *", { ok: true }, { now: base, overlap: "skip" });
+
+  const due1 = q.tickSchedules(base + 60000);
+  assert.equal(due1.length, 1);
+  const due2 = q.tickSchedules(base + 120000);
+  assert.equal(due2.length, 0);
+
+  q.next(base + 60000);
+  q.complete(due1[0].id, true);
+  assert.equal(q.tickSchedules(base + 180000).length, 1);
+});
