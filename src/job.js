@@ -35,6 +35,7 @@ export function createJobRecord(name, payload = {}, opts = {}, seq = 1, now = Da
     status: JOB_STATUSES.QUEUED,
     attempts: 0,
     maxAttempts: Math.max(1, Number(opts.maxAttempts || 1)),
+    retry: opts.retry || null,
     timeoutMs: opts.timeoutMs ? Math.max(1, Number(opts.timeoutMs)) : 0,
     createdAt: now,
     updatedAt: now,

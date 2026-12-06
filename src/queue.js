@@ -1,6 +1,7 @@
 import { MinHeap } from "./heap.js";
 import { JOB_STATUSES, createJobRecord, transitionJob } from "./job.js";
 import { CronSchedule } from "./cron/schedule.js";
+import { computeBackoff, canRetryJob } from "./retry.js";
 
 function compareReady(a, b) {
   if (a.priority !== b.priority) return a.priority - b.priority;
@@ -172,13 +173,26 @@ export class JobQueue {
     return transitionJob(job, JOB_STATUSES.COMPLETED, { result }, job.finishedAt);
   }
 
-  fail(id, err) {
+  fail(id, err, opts = {}) {
     const job = this._byId.get(id);
     if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
-    job.finishedAt = Date.now();
-    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    const now = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
     const msg = err instanceof Error ? err.message : String(err);
-    return transitionJob(job, JOB_STATUSES.FAILED, { error: msg }, job.finishedAt);
+
+    if (canRetryJob(job)) {
+      const retryOpts = job.retry || opts.retry || {};
+      const delay = computeBackoff(job.attempts, retryOpts);
+      job.runAt = now + delay;
+      transitionJob(job, JOB_STATUSES.RETRYING, { error: msg }, now);
+      job.status = JOB_STATUSES.QUEUED;
+      this._delayedHeap.push(job);
+      this._schedulePump();
+      return job;
+    }
+
+    job.finishedAt = now;
+    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    return transitionJob(job, JOB_STATUSES.FAILED, { error: msg }, now);
   }
 
   start() {
