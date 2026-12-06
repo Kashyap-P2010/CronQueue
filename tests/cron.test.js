@@ -40,3 +40,24 @@ test("dayOfWeek allows 5-7 and rejects zero step cleanly", () => {
   assert.throws(() => parseCron("*/0 * * * *"), /Invalid step/);
   assert.throws(() => parseCron("@hourly_extra"), /Unsupported cron macro/);
 });
+
+import { createSchedule } from "../src/cron/schedule.js";
+
+
+test("CronSchedule finds leap-year Feb 29, nextRuns, and prevRun", () => {
+  const leap = createSchedule("0 6 29 2 *");
+  const after2023 = new Date("2023-03-01T00:00:00Z");
+  const nxt = leap.nextRun(after2023);
+  assert.equal(nxt.toISOString(), "2024-02-29T06:00:00.000Z");
+
+  const everyQuarter = createSchedule("*/15 * * * *");
+  const list = everyQuarter.nextRuns(3, new Date("2025-01-01T00:01:00Z"));
+  assert.deepEqual(
+    list.map((d) => d.toISOString()),
+    ["2025-01-01T00:15:00.000Z", "2025-01-01T00:30:00.000Z", "2025-01-01T00:45:00.000Z"]
+  );
+  assert.equal(
+    everyQuarter.prevRun(new Date("2025-01-01T00:16:00Z")).toISOString(),
+    "2025-01-01T00:15:00.000Z"
+  );
+});
