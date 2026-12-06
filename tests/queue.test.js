@@ -107,4 +107,16 @@ test("worker executes concurrent jobs and resolves drain", async () => {
   assert.equal(j2.result, 4);
   assert.equal(j3.result, 6);
   assert.equal(q.clearCompleted(), 3);
+  assert.equal(q.get(j1.id), null);
+});
+
+
+test("priorityBoostMs ages starved low-priority jobs ahead of newer defaults", () => {
+  const q = createQueue({ priorityBoostMs: 100 });
+  const old = q.enqueue("old-low", {}, { priority: 8, now: 1000, runAt: 1000 });
+  q.enqueue("fresh", {}, { priority: 5, now: 1400, runAt: 1400 });
+
+  const picked = q.next(1450);
+  assert.equal(picked.id, old.id);
+  assert.equal(picked.priority, 4);
 });

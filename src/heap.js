@@ -48,8 +48,13 @@ export class MinHeap {
     const idx = this._index.get(key);
     if (idx === undefined) return false;
     this._siftUp(idx);
-    this._siftDown(this._index.get(key));
+    const nextIdx = this._index.get(key);
+    if (nextIdx !== undefined) this._siftDown(nextIdx);
     return true;
+  }
+
+  toArray() {
+    return this._nodes.slice();
   }
 
   removeByKey(key) {

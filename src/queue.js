@@ -15,6 +15,7 @@ export class JobQueue {
     }
     this.concurrency = conc;
     this.pollIntervalMs = Math.max(5, Number(opts.pollIntervalMs || 25));
+    this.priorityBoostMs = opts.priorityBoostMs ? Math.max(10, Number(opts.priorityBoostMs)) : 0;
     this._byId = new Map();
     this._activeDedup = new Map();
     this._handlers = new Map();
@@ -41,6 +42,16 @@ export class JobQueue {
       const job = this._delayedHeap.pop();
       if (job.status === JOB_STATUSES.QUEUED) {
         this._readyHeap.push(job);
+      }
+    }
+    if (this.priorityBoostMs > 0) {
+      for (const job of this._readyHeap.toArray()) {
+        const agedSteps = Math.floor((now - job.createdAt) / this.priorityBoostMs);
+        const targetPriority = Math.max(0, job.basePriority - agedSteps);
+        if (targetPriority < job.priority) {
+          job.priority = targetPriority;
+          this._readyHeap.updateKey(job.id);
+        }
       }
     }
   }
