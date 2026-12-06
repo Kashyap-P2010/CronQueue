@@ -1,3 +1,5 @@
+import { expandCronMacro, normalizeCronToken } from "./lexer.js";
+
 const FIELD_BOUNDS = [
   { name: "minute", min: 0, max: 59 },
   { name: "hour", min: 0, max: 23 },
@@ -6,43 +8,71 @@ const FIELD_BOUNDS = [
   { name: "dayOfWeek", min: 0, max: 6 }
 ];
 
-function parseFieldToken(token, min, max, name) {
+function parseAtom(val, min, max, name) {
+  const num = Number(val);
+  if (!Number.isInteger(num)) {
+    throw new Error(`[CronQueue] Invalid token '${val}' for ${name}`);
+  }
+  const normalized = name === "dayOfWeek" && num === 7 ? 0 : num;
+  if (normalized < min || normalized > max) {
+    throw new Error(`[CronQueue] Value '${val}' out of bounds [${min}..${max}] for ${name}`);
+  }
+  return normalized;
+}
+
+function parseFieldToken(rawToken, min, max, name) {
+  const token = normalizeCronToken(rawToken, name);
   const out = new Set();
+
   for (const part of token.split(",")) {
     if (!part) throw new Error(`[CronQueue] Empty segment in ${name}`);
-    if (part === "*") {
-      for (let i = min; i <= max; i += 1) out.add(i);
+    const [base, rawStep, ...extra] = part.split("/");
+    if (extra.length > 0) {
+      throw new Error(`[CronQueue] Too many '/' steps in '${part}'`);
+    }
+    const step = rawStep === undefined ? 1 : Number(rawStep);
+    if (!Number.isInteger(step) || step <= 0) {
+      throw new Error(`[CronQueue] Invalid step '${rawStep}' in '${part}'`);
+    }
+
+    if (base === "*") {
+      for (let i = min; i <= max; i += step) out.add(i);
       continue;
     }
-    if (part.includes("-")) {
-      const [rawStart, rawEnd] = part.split("-");
-      const start = Number(rawStart);
-      const end = Number(rawEnd);
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start < min || end > max || start > end) {
+
+    if (base.includes("-")) {
+      const [rawStart, rawEnd] = base.split("-");
+      const start = parseAtom(rawStart, min, max, name);
+      const end = parseAtom(rawEnd, min, max, name);
+      if (start > end) {
         throw new Error(`[CronQueue] Invalid range '${part}' for ${name}`);
       }
-      for (let i = start; i <= end; i += 1) out.add(i);
+      for (let i = start; i <= end; i += step) out.add(i);
       continue;
     }
-    const num = Number(part);
-    if (!Number.isInteger(num) || num < min || num > max) {
-      throw new Error(`[CronQueue] Value '${part}' out of bounds [${min}..${max}] for ${name}`);
+
+    const start = parseAtom(base, min, max, name);
+    if (rawStep === undefined) {
+      out.add(start);
+    } else {
+      for (let i = start; i <= max; i += step) out.add(i);
     }
-    out.add(num);
   }
   return Array.from(out).sort((a, b) => a - b);
 }
 
 
 export function parseCron(expr) {
-  if (!expr || typeof expr !== "string") {
-    throw new Error("[CronQueue] Cron expression must be a non-empty string");
-  }
-  const parts = expr.trim().split(/\s+/);
+  const expanded = expandCronMacro(expr);
+  const parts = expanded.split(/\s+/);
   if (parts.length !== 5) {
     throw new Error(`[CronQueue] Expected 5 cron fields, got ${parts.length}`);
   }
-  const parsed = {};
+  const parsed = {
+    source: expr.trim(),
+    domWildcard: parts[2] === "*",
+    dowWildcard: parts[4] === "*"
+  };
   for (let i = 0; i < 5; i += 1) {
     const spec = FIELD_BOUNDS[i];
     parsed[spec.name] = parseFieldToken(parts[i], spec.min, spec.max, spec.name);

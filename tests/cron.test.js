@@ -18,3 +18,16 @@ test("parseCron rejects malformed expressions and out-of-range fields", () => {
   assert.throws(() => parseCron("61 * * * *"), /out of bounds/);
   assert.throws(() => parseCron("0 17-9 * * *"), /Invalid range/);
 });
+
+
+test("parseCron expands macros, named aliases, and step expressions", () => {
+  const daily = parseCron("@daily");
+  assert.deepEqual(daily.minute, [0]);
+  assert.deepEqual(daily.hour, [0]);
+
+  const biz = parseCron("*/15 9-17/2 * JAN-MAR MON-FRI");
+  assert.deepEqual(biz.minute, [0, 15, 30, 45]);
+  assert.deepEqual(biz.hour, [9, 11, 13, 15, 17]);
+  assert.deepEqual(biz.month, [1, 2, 3]);
+  assert.deepEqual(biz.dayOfWeek, [1, 2, 3, 4, 5]);
+});
