@@ -2,6 +2,7 @@ import { MinHeap } from "./heap.js";
 import { JOB_STATUSES, createJobRecord, transitionJob } from "./job.js";
 import { CronSchedule } from "./cron/schedule.js";
 import { computeBackoff, canRetryJob } from "./retry.js";
+import { DeadLetterQueue } from "./dlq.js";
 
 function compareReady(a, b) {
   if (a.priority !== b.priority) return a.priority - b.priority;
@@ -21,6 +22,7 @@ export class JobQueue {
     this._byId = new Map();
     this._activeDedup = new Map();
     this._activeControllers = new Map();
+    this.dlq = new DeadLetterQueue({ maxSize: opts.dlqMaxSize || 500 });
     this._handlers = new Map();
     this._schedules = new Map();
     this._readyHeap = new MinHeap(compareReady, (j) => j.id);
@@ -199,6 +201,10 @@ export class JobQueue {
 
     job.finishedAt = now;
     if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    if (opts.deadLetter !== false) {
+      this.dlq.push(job, msg);
+      return job;
+    }
     return transitionJob(job, JOB_STATUSES.FAILED, { error: msg }, now);
   }
 
@@ -316,6 +322,28 @@ export class JobQueue {
       const waiters = this._drainWaiters.splice(0, this._drainWaiters.length);
       for (const resolve of waiters) resolve();
     }
+  }
+
+  replayDead(jobId, opts = {}) {
+    const entry = this.dlq.get(jobId);
+    if (!entry) throw new Error(`[CronQueue] Job '${jobId}' not found in DLQ`);
+    this.dlq.remove(jobId);
+    const job = entry.job;
+    job.attempts = 0;
+    job.maxAttempts = Math.max(1, Number(opts.maxAttempts || job.maxAttempts || 1));
+    job.error = null;
+    job.finishedAt = null;
+    job.runAt = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
+    transitionJob(job, JOB_STATUSES.QUEUED, {}, job.runAt);
+    if (job.dedupKey) this._activeDedup.set(job.dedupKey, job.id);
+    this._readyHeap.push(job);
+    this._schedulePump();
+    return job;
+  }
+
+  replayAllDead(filterName = null) {
+    const entries = this.dlq.list(filterName);
+    return entries.map((e) => this.replayDead(e.jobId));
   }
 
   clearCompleted() {

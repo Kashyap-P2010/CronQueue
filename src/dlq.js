@@ -1,0 +1,54 @@
+import { JOB_STATUSES, transitionJob } from "./job.js";
+
+
+export class DeadLetterQueue {
+  constructor(opts = {}) {
+    this.maxSize = Math.max(1, Number(opts.maxSize || 500));
+    this._entries = new Map();
+  }
+
+  push(job, reason) {
+    if (!job || !job.id) {
+      throw new Error("[CronQueue] DeadLetterQueue.push requires a valid job record");
+    }
+    if (this._entries.size >= this.maxSize && !this._entries.has(job.id)) {
+      const oldestKey = this._entries.keys().next().value;
+      this._entries.delete(oldestKey);
+    }
+    transitionJob(job, JOB_STATUSES.DEAD, { error: reason || job.error });
+    const entry = {
+      jobId: job.id,
+      name: job.name,
+      reason: job.error || reason || "exhausted retries",
+      deadAt: Date.now(),
+      attempts: job.attempts,
+      job
+    };
+    this._entries.set(job.id, entry);
+    return entry;
+  }
+
+  get(jobId) {
+    return this._entries.get(jobId) || null;
+  }
+
+  list(filterName = null) {
+    const items = Array.from(this._entries.values());
+    if (!filterName) return items;
+    return items.filter((e) => e.name === filterName);
+  }
+
+  remove(jobId) {
+    return this._entries.delete(jobId);
+  }
+
+  purge() {
+    const count = this._entries.size;
+    this._entries.clear();
+    return count;
+  }
+
+  size() {
+    return this._entries.size;
+  }
+}

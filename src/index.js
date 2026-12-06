@@ -4,3 +4,4 @@ export { JobQueue, createQueue } from "./queue.js";
 export { parseCron, describeCron } from "./cron/parser.js";
 export { CronSchedule, createSchedule } from "./cron/schedule.js";
 export { PermanentError, computeBackoff, canRetryJob } from "./retry.js";
+export { DeadLetterQueue } from "./dlq.js";
