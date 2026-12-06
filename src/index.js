@@ -5,4 +5,4 @@ export { parseCron, describeCron } from "./cron/parser.js";
 export { CronSchedule, createSchedule } from "./cron/schedule.js";
 export { PermanentError, computeBackoff, canRetryJob } from "./retry.js";
 export { DeadLetterQueue } from "./dlq.js";
-export { TokenBucketLimiter } from "./limiter.js";
+export { TokenBucketLimiter, SlidingWindowLimiter } from "./limiter.js";

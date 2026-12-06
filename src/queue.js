@@ -151,14 +151,22 @@ export class JobQueue {
     this.tickSchedules(now);
     this._promoteDelayed(now);
     if (this._readyHeap.size() === 0) return null;
+    let job = null;
     if (this.limiter) {
-      const peeked = this._readyHeap.peek();
-      const key = peeked.groupKey || "__global__";
-      if (!this.limiter.tryConsume(key, 1, now)) {
-        return null;
+      const deferred = [];
+      while (this._readyHeap.size() > 0) {
+        const cand = this._readyHeap.pop();
+        const key = cand.groupKey || "__global__";
+        if (this.limiter.tryConsume(key, 1, now)) {
+          job = cand;
+          break;
+        }
+        deferred.push(cand);
       }
+      for (const skipped of deferred) this._readyHeap.push(skipped);
+    } else {
+      job = this._readyHeap.pop();
     }
-    const job = this._readyHeap.pop();
     if (!job) return null;
     job.startedAt = now;
     job.attempts += 1;

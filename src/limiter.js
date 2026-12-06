@@ -47,3 +47,48 @@ export class TokenBucketLimiter {
     return Math.ceil((deficit / this.refillPerSec) * 1000);
   }
 }
+
+
+export class SlidingWindowLimiter {
+  constructor(opts = {}) {
+    const limit = Number(opts.limit !== undefined ? opts.limit : 10);
+    const windowMs = Number(opts.windowMs !== undefined ? opts.windowMs : 1000);
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new Error("[CronQueue] SlidingWindow limit must be an integer >= 1");
+    }
+    if (!Number.isFinite(windowMs) || windowMs < 1) {
+      throw new Error("[CronQueue] SlidingWindow windowMs must be >= 1");
+    }
+    this.limit = limit;
+    this.windowMs = windowMs;
+    this._stamps = new Map();
+  }
+
+  _prune(key, now) {
+    let arr = this._stamps.get(key);
+    if (!arr) {
+      arr = [];
+      this._stamps.set(key, arr);
+      return arr;
+    }
+    const cutoff = now - this.windowMs;
+    while (arr.length > 0 && arr[0] <= cutoff) {
+      arr.shift();
+    }
+    return arr;
+  }
+
+  tryConsume(key = "default", cost = 1, now = Date.now()) {
+    const count = Math.max(1, Number(cost || 1));
+    const arr = this._prune(key, now);
+    if (arr.length + count > this.limit) return false;
+    for (let i = 0; i < count; i += 1) arr.push(now);
+    return true;
+  }
+
+  waitTimeMs(key = "default", _cost = 1, now = Date.now()) {
+    const arr = this._prune(key, now);
+    if (arr.length < this.limit) return 0;
+    return Math.max(1, (arr[0] + this.windowMs) - now);
+  }
+}
