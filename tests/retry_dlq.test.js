@@ -49,6 +49,33 @@ test("PermanentError skips remaining retries and jitter strategies bound values"
   const job = q.enqueue("auth", {}, { maxAttempts: 5 });
   q.next();
   q.fail(job.id, new PermanentError("invalid credentials"));
-  assert.equal(job.status, "failed");
+  assert.equal(job.status, "dead");
   assert.equal(job.attempts, 1);
+});
+
+
+test("exhausted jobs quarantine to DLQ and can be replayed cleanly", async () => {
+  const q = createQueue();
+  let failMode = true;
+  q.process("webhook", async () => {
+    if (failMode) throw new Error("upstream 502");
+    return { delivered: true };
+  });
+
+  const job = q.enqueue("webhook", { url: "https://ex.test" }, { maxAttempts: 2, retry: { strategy: "fixed", baseMs: 5 } });
+  q.start();
+  await q.drain();
+
+  assert.equal(job.status, "dead");
+  assert.equal(q.dlq.size(), 1);
+  assert.equal(q.dlq.list("webhook").length, 1);
+
+  failMode = false;
+  q.replayAllDead("webhook");
+  await q.drain();
+  q.stop();
+
+  assert.equal(q.dlq.size(), 0);
+  assert.equal(job.status, "completed");
+  assert.deepEqual(job.result, { delivered: true });
 });

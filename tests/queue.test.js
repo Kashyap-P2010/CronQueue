@@ -154,6 +154,6 @@ test("timeoutMs aborts slow job handler and records timeout failure", async () =
   q.stop();
 
   assert.equal(aborted, true);
-  assert.equal(job.status, "failed");
+  assert.equal(job.status, "dead");
   assert.match(job.error, /timed out after 15ms/);
 });
