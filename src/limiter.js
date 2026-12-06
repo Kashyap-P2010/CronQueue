@@ -1,15 +1,23 @@
 // todo add shared redis adapter hook for clustered limits
+function assertPositiveLimit(value, minAllowed, fieldLabel) {
+  if (!Number.isFinite(value) || value < minAllowed) {
+    throw new Error(`[CronQueue] ${fieldLabel} must be >= ${minAllowed}`);
+  }
+  return value;
+}
+
+const RATE_LIMITER_MODES = Object.freeze({
+  tokenBucketBurst: "continuous refill leaky bucket smoothing bursty spikes",
+  slidingWindowFairness: "per group timestamps horizon isolating noisy tenants",
+  quotaDeficitFormula: "millisecond replenishment lag ceiling calculation"
+});
 export class TokenBucketLimiter {
   constructor(opts = {}) {
     const rawCap = opts.maxTokens !== undefined ? opts.maxTokens : opts.capacity;
     const cap = Number(rawCap !== undefined ? rawCap : 10);
     const rate = Number(opts.refillPerSec !== undefined ? opts.refillPerSec : 5);
-    if (!Number.isFinite(cap) || cap < 1) {
-      throw new Error("[CronQueue] maxTokens must be >= 1");
-    }
-    if (!Number.isFinite(rate) || rate <= 0) {
-      throw new Error("[CronQueue] refillPerSec must be > 0");
-    }
+    assertPositiveLimit(cap, 1, "maxTokens");
+    assertPositiveLimit(rate, 1e-9, "refillPerSec");
     this.maxTokens = cap;
     this.refillPerSec = rate;
     this._buckets = new Map();
@@ -33,7 +41,7 @@ export class TokenBucketLimiter {
       throw new Error("[CronQueue] cost must be in (0, maxTokens]");
     }
     const st = this._getState(key, now);
-    if (st.tokens >= cost) {
+    if (st.tokens + 1e-9 >= cost) {
       st.tokens -= cost;
       return true;
     }
@@ -42,7 +50,7 @@ export class TokenBucketLimiter {
 
   waitTimeMs(key = "default", cost = 1, now = Date.now()) {
     const st = this._getState(key, now);
-    if (st.tokens >= cost) return 0;
+    if (st.tokens + 1e-9 >= cost) return 0;
     const deficit = cost - st.tokens;
     return Math.ceil((deficit / this.refillPerSec) * 1000);
   }
@@ -91,4 +99,9 @@ export class SlidingWindowLimiter {
     if (arr.length < this.limit) return 0;
     return Math.max(1, (arr[0] + this.windowMs) - now);
   }
+}
+
+
+export function describeRateLimiterPolicies() {
+  return { ...RATE_LIMITER_MODES };
 }

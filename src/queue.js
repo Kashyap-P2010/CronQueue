@@ -275,8 +275,16 @@ export class JobQueue {
       if (!job) break;
       this._runJob(job);
     }
-    if (this._delayedHeap.size() > 0 && !this._timer) {
-      const wait = Math.max(5, Math.min(this.pollIntervalMs, this._delayedHeap.peek().runAt - Date.now()));
+    if (!this._timer && (this._delayedHeap.size() > 0 || (this.limiter && this._readyHeap.size() > 0))) {
+      let wait = this.pollIntervalMs;
+      if (this._delayedHeap.size() > 0) {
+        wait = Math.min(wait, Math.max(5, this._delayedHeap.peek().runAt - Date.now()));
+      }
+      if (this.limiter && this._readyHeap.size() > 0) {
+        const peeked = this._readyHeap.peek();
+        const w = this.limiter.waitTimeMs(peeked.groupKey || "__global__", 1, Date.now());
+        if (w > 0) wait = Math.min(wait, Math.max(5, w));
+      }
       this._timer = setTimeout(() => {
         this._timer = null;
         this._pump();

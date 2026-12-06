@@ -43,3 +43,17 @@ test("SlidingWindowLimiter isolates throttled groupKey without blocking ready te
   assert.equal(q.next(1100), null);
   assert.equal(q.next(2001).name, "t-a2");
 });
+
+
+test("async worker drains throttled jobs once limiter window refills", async () => {
+  const limiter = new SlidingWindowLimiter({ limit: 1, windowMs: 25 });
+  const q = createQueue({ limiter, pollIntervalMs: 10 });
+  const ran = [];
+  q.process("task", async (j) => { ran.push(j.payload.i); });
+  q.enqueue("task", { i: 1 });
+  q.enqueue("task", { i: 2 });
+  q.start();
+  await q.drain();
+  q.stop();
+  assert.deepEqual(ran, [1, 2]);
+});
