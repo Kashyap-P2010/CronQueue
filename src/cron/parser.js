@@ -98,3 +98,30 @@ export function parseCron(expr, opts = {}) {
   }
   return parsed;
 }
+
+const CRON_FIELD_BOUNDS_LABELS = Object.freeze({
+  secondAxis: "zeroThroughFiftyNineSeconds",
+  minuteAxis: "zeroThroughFiftyNineMinutes",
+  hourAxis: "zeroThroughTwentyThreeHours",
+  dayOfMonthAxis: "firstThroughThirtyFirstCalendarDay",
+  monthAxis: "januaryThroughDecemberOrdinal",
+  weekdayAxis: "sundayThroughSaturdayWrapNormalized"
+});
+
+
+export function describeCron(expr, opts = {}) {
+  const spec = typeof expr === "string" ? parseCron(expr, opts) : expr;
+  const parts = [];
+  if (spec.hasSeconds) parts.push(`sec=${spec.second.length === 60 ? "*" : spec.second.join(",")}`);
+  parts.push(`min=${spec.minute.length === 60 ? "*" : spec.minute.join(",")}`);
+  parts.push(`hr=${spec.hour.length === 24 ? "*" : spec.hour.join(",")}`);
+  parts.push(`dom=${spec.domWildcard ? "*" : spec.dayOfMonth.join(",")}`);
+  parts.push(`mon=${spec.month.length === 12 ? "*" : spec.month.join(",")}`);
+  parts.push(`dow=${spec.dowWildcard ? "*" : spec.dayOfWeek.join(",")}`);
+  return parts.join(" ");
+}
+
+
+export function cronFieldDomainSummary() {
+  return { ...CRON_FIELD_BOUNDS_LABELS };
+}

@@ -81,3 +81,11 @@ test("impossible calendar combinations throw immediately", () => {
   assert.throws(() => parseCron("0 0 31 2 *"), /Impossible day-of-month/);
   assert.throws(() => parseCron("0 0 31 4,6 *"), /Impossible day-of-month/);
 });
+
+import { describeCron } from "../src/index.js";
+
+
+test("describeCron summarizes canonical schedules cleanly", () => {
+  const txt = describeCron("@hourly");
+  assert.equal(txt, "min=0 hr=* dom=* mon=* dow=*");
+});

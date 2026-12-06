@@ -1,9 +1,13 @@
 {
   "name": "cronqueue",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-dependency persistent job queue, cron scheduler, and DAG workflow runner",
   "type": "module",
   "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./cron": "./src/cron/schedule.js"
+  },
   "engines": {
     "node": ">=18.0.0"
   },

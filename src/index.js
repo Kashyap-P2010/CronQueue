@@ -1,5 +1,5 @@
 export { MinHeap } from "./heap.js";
 export { JOB_STATUSES, createJobRecord, transitionJob } from "./job.js";
 export { JobQueue, createQueue } from "./queue.js";
-export { parseCron } from "./cron/parser.js";
+export { parseCron, describeCron } from "./cron/parser.js";
 export { CronSchedule, createSchedule } from "./cron/schedule.js";
