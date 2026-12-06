@@ -136,3 +136,24 @@ test("recurring cron schedule honors skip vs queue overlap policies", () => {
   q.complete(due1[0].id, true);
   assert.equal(q.tickSchedules(base + 180000).length, 1);
 });
+
+
+test("timeoutMs aborts slow job handler and records timeout failure", async () => {
+  const q = createQueue();
+  let aborted = false;
+  q.process("slow", (_job, ctx) => new Promise((resolve) => {
+    ctx.signal.addEventListener("abort", () => {
+      aborted = true;
+    });
+    setTimeout(() => resolve("late"), 120);
+  }));
+
+  const job = q.enqueue("slow", {}, { timeoutMs: 15, maxAttempts: 1 });
+  q.start();
+  await q.drain();
+  q.stop();
+
+  assert.equal(aborted, true);
+  assert.equal(job.status, "dead");
+  assert.match(job.error, /timed out after 15ms/);
+});

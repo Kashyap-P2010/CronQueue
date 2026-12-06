@@ -1,6 +1,8 @@
 import { MinHeap } from "./heap.js";
 import { JOB_STATUSES, createJobRecord, transitionJob } from "./job.js";
 import { CronSchedule } from "./cron/schedule.js";
+import { computeBackoff, canRetryJob } from "./retry.js";
+import { DeadLetterQueue } from "./dlq.js";
 
 function compareReady(a, b) {
   if (a.priority !== b.priority) return a.priority - b.priority;
@@ -19,6 +21,8 @@ export class JobQueue {
     this.priorityBoostMs = opts.priorityBoostMs ? Math.max(10, Number(opts.priorityBoostMs)) : 0;
     this._byId = new Map();
     this._activeDedup = new Map();
+    this._activeControllers = new Map();
+    this.dlq = new DeadLetterQueue({ maxSize: opts.dlqMaxSize || 500 });
     this._handlers = new Map();
     this._schedules = new Map();
     this._readyHeap = new MinHeap(compareReady, (j) => j.id);
@@ -155,6 +159,11 @@ export class JobQueue {
   cancel(id) {
     const job = this._byId.get(id);
     if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    if (job.status === JOB_STATUSES.ACTIVE) {
+      const ac = this._activeControllers.get(id);
+      if (ac) ac.abort(new Error("[CronQueue] Job cancelled while running"));
+      return true;
+    }
     if (job.status !== JOB_STATUSES.QUEUED) return false;
     transitionJob(job, JOB_STATUSES.CANCELLED);
     this._readyHeap.removeByKey(id);
@@ -172,13 +181,31 @@ export class JobQueue {
     return transitionJob(job, JOB_STATUSES.COMPLETED, { result }, job.finishedAt);
   }
 
-  fail(id, err) {
+  fail(id, err, opts = {}) {
     const job = this._byId.get(id);
     if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
-    job.finishedAt = Date.now();
-    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    const now = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
     const msg = err instanceof Error ? err.message : String(err);
-    return transitionJob(job, JOB_STATUSES.FAILED, { error: msg }, job.finishedAt);
+
+    if (canRetryJob(job, err) && !opts.permanent) {
+      const retryOpts = { ...(job.retry || opts.retry || {}), prevDelayMs: job.lastDelayMs };
+      const delay = computeBackoff(job.attempts, retryOpts);
+      job.lastDelayMs = delay;
+      job.runAt = now + delay;
+      transitionJob(job, JOB_STATUSES.RETRYING, { error: msg }, now);
+      job.status = JOB_STATUSES.QUEUED;
+      this._delayedHeap.push(job);
+      this._schedulePump();
+      return job;
+    }
+
+    job.finishedAt = now;
+    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    if (opts.deadLetter !== false) {
+      this.dlq.push(job, msg);
+      return job;
+    }
+    return transitionJob(job, JOB_STATUSES.FAILED, { error: msg }, now);
   }
 
   start() {
@@ -249,12 +276,41 @@ export class JobQueue {
       return;
     }
     this._activeCount += 1;
+    const ac = new AbortController();
+    this._activeControllers.set(job.id, ac);
+    let timeoutHandle = null;
     try {
-      const out = await handler(job);
+      const execPromise = Promise.resolve(handler(job, { signal: ac.signal }));
+      let out;
+      if (job.timeoutMs > 0) {
+        out = await Promise.race([
+          execPromise,
+          new Promise((_, reject) => {
+            timeoutHandle = setTimeout(() => {
+              const err = new Error(`[CronQueue] Job '${job.name}' timed out after ${job.timeoutMs}ms`);
+              ac.abort(err);
+              reject(err);
+            }, job.timeoutMs);
+          })
+        ]);
+      } else {
+        out = await execPromise;
+      }
+      if (ac.signal.aborted) {
+        throw ac.signal.reason || new Error("[CronQueue] Job aborted");
+      }
       this.complete(job.id, out);
     } catch (err) {
-      this.fail(job.id, err);
+      if (ac.signal.aborted && job.status !== JOB_STATUSES.CANCELLED && String(err.message || err).includes("cancelled")) {
+        job.finishedAt = Date.now();
+        if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+        transitionJob(job, JOB_STATUSES.CANCELLED, { error: err.message }, job.finishedAt);
+      } else {
+        this.fail(job.id, err);
+      }
     } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      this._activeControllers.delete(job.id);
       this._activeCount -= 1;
       if (this._running && !this._paused) this._pump();
       this._checkDrain();
@@ -266,6 +322,34 @@ export class JobQueue {
       const waiters = this._drainWaiters.splice(0, this._drainWaiters.length);
       for (const resolve of waiters) resolve();
     }
+  }
+
+  replayDead(jobId, opts = {}) {
+    const entry = this.dlq.get(jobId);
+    if (!entry) throw new Error(`[CronQueue] Job '${jobId}' not found in DLQ`);
+    this.dlq.remove(jobId);
+    const job = entry.job;
+    job.attempts = 0;
+    job.maxAttempts = Math.max(1, Number(opts.maxAttempts || job.maxAttempts || 1));
+    job.error = null;
+    job.finishedAt = null;
+    job.runAt = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
+    transitionJob(job, JOB_STATUSES.QUEUED, {}, job.runAt);
+    if (job.dedupKey) {
+      const existing = this._findByDedup(job.dedupKey);
+      if (existing && existing.id !== job.id && (existing.status === JOB_STATUSES.QUEUED || existing.status === JOB_STATUSES.ACTIVE)) {
+        throw new Error(`[CronQueue] Cannot replay '${job.id}': dedupKey '${job.dedupKey}' is already active`);
+      }
+      this._activeDedup.set(job.dedupKey, job.id);
+    }
+    this._readyHeap.push(job);
+    this._schedulePump();
+    return job;
+  }
+
+  replayAllDead(filterName = null) {
+    const entries = this.dlq.list(filterName);
+    return entries.map((e) => this.replayDead(e.jobId));
   }
 
   clearCompleted() {
