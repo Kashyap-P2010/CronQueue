@@ -26,3 +26,20 @@ test("JobQueue honors TokenBucketLimiter on dequeue", () => {
   assert.equal(q.next(5500), null);
   assert.equal(q.next(6000).name, "b");
 });
+
+import { SlidingWindowLimiter } from "../src/index.js";
+
+
+test("SlidingWindowLimiter isolates throttled groupKey without blocking ready tenants", () => {
+  const limiter = new SlidingWindowLimiter({ limit: 1, windowMs: 1000 });
+  const q = createQueue({ limiter });
+  q.enqueue("t-a1", {}, { groupKey: "tenant-a", priority: 1, now: 1000 });
+  q.enqueue("t-a2", {}, { groupKey: "tenant-a", priority: 1, now: 1000 });
+  q.enqueue("t-b1", {}, { groupKey: "tenant-b", priority: 2, now: 1000 });
+
+  assert.equal(q.next(1000).name, "t-a1");
+  // tenant-a is rate limited, so tenant-b progresses instead of head-of-line blocking
+  assert.equal(q.next(1100).name, "t-b1");
+  assert.equal(q.next(1100), null);
+  assert.equal(q.next(2001).name, "t-a2");
+});
