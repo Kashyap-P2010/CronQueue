@@ -23,6 +23,7 @@ export class JobQueue {
     this._activeDedup = new Map();
     this._activeControllers = new Map();
     this.dlq = new DeadLetterQueue({ maxSize: opts.dlqMaxSize || 500 });
+    this.limiter = opts.limiter || null;
     this._handlers = new Map();
     this._schedules = new Map();
     this._readyHeap = new MinHeap(compareReady, (j) => j.id);
@@ -149,6 +150,14 @@ export class JobQueue {
   next(now = Date.now()) {
     this.tickSchedules(now);
     this._promoteDelayed(now);
+    if (this._readyHeap.size() === 0) return null;
+    if (this.limiter) {
+      const peeked = this._readyHeap.peek();
+      const key = peeked.groupKey || "__global__";
+      if (!this.limiter.tryConsume(key, 1, now)) {
+        return null;
+      }
+    }
     const job = this._readyHeap.pop();
     if (!job) return null;
     job.startedAt = now;
