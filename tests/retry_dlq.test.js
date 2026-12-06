@@ -33,3 +33,22 @@ test("JobQueue requeues failing job until maxAttempts is exhausted", async () =>
   assert.equal(job.status, "completed");
   assert.equal(job.result, "ok");
 });
+
+import { PermanentError } from "../src/index.js";
+
+
+test("PermanentError skips remaining retries and jitter strategies bound values", () => {
+  assert.equal(
+    computeBackoff(3, { strategy: "full-jitter", baseMs: 20, maxDelayMs: 100, random: () => 0.5 }),
+    40
+  );
+  const d = computeBackoff(2, { strategy: "decorrelated", baseMs: 20, prevDelayMs: 30, maxDelayMs: 200, random: () => 0.5 });
+  assert.equal(d, 55);
+
+  const q = createQueue();
+  const job = q.enqueue("auth", {}, { maxAttempts: 5 });
+  q.next();
+  q.fail(job.id, new PermanentError("invalid credentials"));
+  assert.equal(job.status, "failed");
+  assert.equal(job.attempts, 1);
+});

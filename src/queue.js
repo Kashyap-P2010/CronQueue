@@ -179,9 +179,10 @@ export class JobQueue {
     const now = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
     const msg = err instanceof Error ? err.message : String(err);
 
-    if (canRetryJob(job)) {
-      const retryOpts = job.retry || opts.retry || {};
+    if (canRetryJob(job, err) && !opts.permanent) {
+      const retryOpts = { ...(job.retry || opts.retry || {}), prevDelayMs: job.lastDelayMs };
       const delay = computeBackoff(job.attempts, retryOpts);
+      job.lastDelayMs = delay;
       job.runAt = now + delay;
       transitionJob(job, JOB_STATUSES.RETRYING, { error: msg }, now);
       job.status = JOB_STATUSES.QUEUED;
