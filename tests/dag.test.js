@@ -99,3 +99,21 @@ test("workflow runs compensation hooks in reverse completion order on failure", 
   assert.deepEqual(rollbacks, ["refund:tx-1", "release:sku-99"]);
   assert.deepEqual(out.compensated, ["charge-card", "reserve-stock"]);
 });
+
+
+test("joinMode 'any' continues diamond merge when one optional branch is skipped", async () => {
+  const wf = createWorkflow()
+    .step("start", { run: () => 1 })
+    .step("fast", { dependsOn: ["start"], runIf: () => false, run: () => "skipped" })
+    .step("fallback", { dependsOn: ["start"], run: () => "backup" })
+    .step("finalize", {
+      dependsOn: ["fast", "fallback"],
+      joinMode: "any",
+      run: ({ results }) => results.fast || results.fallback
+    });
+
+  const out = await wf.run();
+  assert.equal(out.statuses.fast, "skipped");
+  assert.equal(out.statuses.finalize, "completed");
+  assert.equal(out.results.finalize, "backup");
+});

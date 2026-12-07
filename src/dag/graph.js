@@ -6,6 +6,14 @@ export class DagCycleError extends Error {
   }
 }
 
+function normalizeJoinMode(mode) {
+  const m = mode || "all";
+  if (!["all", "any"].includes(m)) {
+    throw new Error(`[CronQueue] Unsupported joinMode: '${m}'`);
+  }
+  return m;
+}
+
 
 export class WorkflowGraph {
   constructor() {
@@ -26,7 +34,7 @@ export class WorkflowGraph {
       run: def.run || null,
       runIf: typeof def.runIf === "function" ? def.runIf : null,
       compensate: typeof def.compensate === "function" ? def.compensate : null,
-      joinMode: def.joinMode || "all"
+      joinMode: normalizeJoinMode(def.joinMode)
     });
     return this;
   }

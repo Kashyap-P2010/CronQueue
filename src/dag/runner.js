@@ -55,11 +55,14 @@ export class WorkflowRunner {
           return;
         }
         const ctx = { input: initialInput, results: { ...results }, stepId: node.id, signal: ac.signal };
-        const parentSkipped = node.dependsOn.some((d) => status.get(d) === "skipped");
-        if (parentSkipped && node.joinMode === "all") {
-          status.set(node.id, "skipped");
-          settled += 1;
-          return;
+        if (node.dependsOn.length > 0) {
+          const allSkipped = node.dependsOn.every((d) => status.get(d) === "skipped");
+          const anySkipped = node.dependsOn.some((d) => status.get(d) === "skipped");
+          if ((node.joinMode === "all" && anySkipped) || (node.joinMode === "any" && allSkipped)) {
+            status.set(node.id, "skipped");
+            settled += 1;
+            return;
+          }
         }
         if (node.runIf && !node.runIf(ctx)) {
           status.set(node.id, "skipped");
