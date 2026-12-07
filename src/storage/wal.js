@@ -5,11 +5,12 @@ import { encodeFrame, decodeFrame } from "./crc.js";
 
 // todo batch fsync flush window option for high-throughput queues
 export class WalJournal {
-  constructor(filePath) {
+  constructor(filePath, opts = {}) {
     if (!filePath || typeof filePath !== "string") {
       throw new Error("[CronQueue] WalJournal requires a file path");
     }
     this.filePath = path.resolve(filePath);
+    this.truncateTornTail = opts.truncateTornTail !== false;
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
     this._seq = 0;
   }
@@ -25,17 +26,46 @@ export class WalJournal {
     return entry;
   }
 
+  recover() {
+    if (!fs.existsSync(this.filePath)) {
+      return { entries: [], truncatedBytes: 0 };
+    }
+    const buf = fs.readFileSync(this.filePath, "utf8");
+    const lines = buf.split(/\r?\n/);
+    const validLines = [];
+    const entries = [];
+    let droppedTail = false;
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (!line) continue;
+      const isLast = i === lines.length - 1 || (i === lines.length - 2 && lines[lines.length - 1] === "");
+      try {
+        const rec = decodeFrame(line);
+        entries.push(rec);
+        validLines.push(line);
+      } catch (err) {
+        if (isLast && this.truncateTornTail) {
+          droppedTail = true;
+          break;
+        }
+        throw err;
+      }
+    }
+
+    let truncatedBytes = 0;
+    if (droppedTail) {
+      const rebuilt = validLines.length > 0 ? `${validLines.join("\n")}\n` : "";
+      truncatedBytes = Buffer.byteLength(buf, "utf8") - Buffer.byteLength(rebuilt, "utf8");
+      fs.writeFileSync(this.filePath, rebuilt, "utf8");
+    }
+    if (entries.length > 0) {
+      this._seq = Math.max(this._seq, entries[entries.length - 1].seq || 0);
+    }
+    return { entries, truncatedBytes };
+  }
+
   readAll() {
-    if (!fs.existsSync(this.filePath)) return [];
-    const raw = fs.readFileSync(this.filePath, "utf8");
-    const records = [];
-    for (const line of raw.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      records.push(decodeFrame(line));
-    }
-    if (records.length > 0) {
-      this._seq = Math.max(this._seq, records[records.length - 1].seq || 0);
-    }
-    return records;
+    return this.recover().entries;
   }
 }

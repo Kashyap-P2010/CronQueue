@@ -18,3 +18,20 @@ test("WalJournal encodes CRC frames and reads ordered entries", () => {
   assert.equal(entries[1].op, "COMPLETE");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+
+test("WalJournal repairs torn trailing frame and rejects mid-file corruption", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-torn-"));
+  const p = path.join(dir, "queue.wal");
+  const wal = new WalJournal(p);
+  wal.append("ENQUEUE", { id: "j1" });
+  fs.appendFileSync(p, "deadbeef|{\"seq\":2,\"op\":\"BROKEN", "utf8");
+
+  const rep = wal.recover();
+  assert.equal(rep.entries.length, 1);
+  assert.ok(rep.truncatedBytes > 0);
+
+  fs.appendFileSync(p, "00000000|{\"bad\":1}\n00000000|{\"bad\":2}\n", "utf8");
+  assert.throws(() => wal.recover(), /CRC checksum mismatch/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
