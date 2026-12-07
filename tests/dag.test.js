@@ -60,3 +60,18 @@ test("runIf skips disabled branch and propagates skip to dependent children", as
   assert.equal(out.statuses.announce, "skipped");
   assert.equal(childRan, false);
 });
+
+
+test("continueIndependent runs unaffected branches when sibling step throws", async () => {
+  const wf = createWorkflow({ failurePolicy: "continueIndependent", concurrency: 2 })
+    .step("branch-a", { run: () => { throw new Error("db timeout"); } })
+    .step("after-a", { dependsOn: ["branch-a"], run: () => "never" })
+    .step("branch-b", { run: () => "healthy" });
+
+  const out = await wf.run();
+  assert.equal(out.ok, false);
+  assert.equal(out.statuses["branch-a"], "failed");
+  assert.equal(out.statuses["after-a"], "cancelled");
+  assert.equal(out.statuses["branch-b"], "completed");
+  assert.equal(out.errors["branch-a"], "db timeout");
+});
