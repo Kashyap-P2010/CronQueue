@@ -75,3 +75,27 @@ test("continueIndependent runs unaffected branches when sibling step throws", as
   assert.equal(out.statuses["branch-b"], "completed");
   assert.equal(out.errors["branch-a"], "db timeout");
 });
+
+
+test("workflow runs compensation hooks in reverse completion order on failure", async () => {
+  const rollbacks = [];
+  const wf = createWorkflow()
+    .step("reserve-stock", {
+      run: () => "sku-99",
+      compensate: ({ results }) => rollbacks.push(`release:${results["reserve-stock"]}`)
+    })
+    .step("charge-card", {
+      dependsOn: ["reserve-stock"],
+      run: () => "tx-1",
+      compensate: () => rollbacks.push("refund:tx-1")
+    })
+    .step("ship-order", {
+      dependsOn: ["charge-card"],
+      run: () => { throw new Error("carrier offline"); }
+    });
+
+  const out = await wf.run();
+  assert.equal(out.ok, false);
+  assert.deepEqual(rollbacks, ["refund:tx-1", "release:sku-99"]);
+  assert.deepEqual(out.compensated, ["charge-card", "reserve-stock"]);
+});
