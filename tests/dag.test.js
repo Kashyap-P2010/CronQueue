@@ -24,3 +24,18 @@ test("WorkflowGraph detects circular dependencies with DagCycleError", () => {
 
   assert.throws(() => g.topologicalOrder(), (err) => err instanceof DagCycleError && err.cyclePath.length >= 3);
 });
+
+import { createWorkflow } from "../src/index.js";
+
+
+test("WorkflowRunner fans out independent DAG branches and forwards results", async () => {
+  const wf = createWorkflow({ concurrency: 2 })
+    .step("seed", { run: ({ input }) => input.base })
+    .step("left", { dependsOn: ["seed"], run: ({ results }) => results.seed + 10 })
+    .step("right", { dependsOn: ["seed"], run: ({ results }) => results.seed + 20 })
+    .step("join", { dependsOn: ["left", "right"], run: ({ results }) => results.left + results.right });
+
+  const out = await wf.run({ base: 5 });
+  assert.equal(out.ok, true);
+  assert.equal(out.results.join, 40);
+});
