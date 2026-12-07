@@ -81,3 +81,18 @@ test("JournaledQueue replays WAL after crash and reaps stalled active leases", (
   assert.equal(q2.get(j1.id).status, "queued");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+import { LockFile } from "../src/storage/lock.js";
+
+
+test("LockFile blocks concurrent active locks and reclaims expired stale locks", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-lock-"));
+  const p = path.join(dir, "worker.lock");
+  const l1 = new LockFile(p, { staleMs: 500 });
+  const l2 = new LockFile(p, { staleMs: 500 });
+  assert.equal(l1.acquire(1000), true);
+  assert.throws(() => l2.acquire(1100), /locked by pid/);
+  assert.equal(l2.acquire(1600), true);
+  assert.equal(l2.release(), true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

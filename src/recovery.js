@@ -3,6 +3,7 @@ import { JobQueue } from "./queue.js";
 import { JOB_STATUSES, transitionJob } from "./job.js";
 import { WalJournal } from "./storage/wal.js";
 import { SnapshotStore } from "./storage/snapshot.js";
+import { LockFile } from "./storage/lock.js";
 
 
 export class JournaledQueue extends JobQueue {
@@ -17,6 +18,7 @@ export class JournaledQueue extends JobQueue {
     this.snapshotStore = new SnapshotStore(path.join(this.dataDir, "state.snap.json"));
     this._walReplaying = false;
     this._lastWalSeq = 0;
+    this.lock = new LockFile(path.join(this.dataDir, 'queue.lock'), opts);
   }
 
   restore() {
