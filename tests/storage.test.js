@@ -48,3 +48,18 @@ test("SnapshotStore saves atomically and validates CRC integrity", () => {
   assert.equal(loaded.jobs[0].id, "j1");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+
+test("WalJournal.compact truncates older sequence entries safely", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-cmp-"));
+  const wal = new WalJournal(path.join(dir, "queue.wal"));
+  wal.append("ENQUEUE", { id: "j1" });
+  const e2 = wal.append("ENQUEUE", { id: "j2" });
+  wal.compact([e2], e2.seq);
+  const all = wal.readAll();
+  assert.equal(all.length, 1);
+  assert.equal(all[0].data.id, "j2");
+  const e3 = wal.append("COMPLETE", { id: "j2" });
+  assert.equal(e3.seq, 3);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

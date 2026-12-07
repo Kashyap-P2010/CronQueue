@@ -65,6 +65,22 @@ export class WalJournal {
     return { entries, truncatedBytes };
   }
 
+  readAfter(minSeq = 0) {
+    return this.recover().entries.filter((e) => (e.seq || 0) > minSeq);
+  }
+
+  compact(retainedEntries = [], baseSeq = this._seq) {
+    const tmpPath = `${this.filePath}.compact.${process.pid}`;
+    let out = "";
+    for (const rec of retainedEntries) {
+      out += encodeFrame(rec);
+    }
+    fs.writeFileSync(tmpPath, out, "utf8");
+    fs.renameSync(tmpPath, this.filePath);
+    this._seq = Math.max(Number(baseSeq || 0), retainedEntries.reduce((m, r) => Math.max(m, r.seq || 0), 0));
+    return retainedEntries.length;
+  }
+
   readAll() {
     return this.recover().entries;
   }
