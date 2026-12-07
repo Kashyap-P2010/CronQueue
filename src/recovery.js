@@ -32,9 +32,14 @@ export class JournaledQueue extends JobQueue {
           this._byId.set(job.id, { ...job, history: job.history ? [...job.history] : [] });
           const numMatch = /^job_(\d+)$/.exec(job.id);
           if (numMatch) this._seq = Math.max(this._seq, Number(numMatch[1]));
-          if (job.status === JOB_STATUSES.QUEUED) {
-            if (job.dedupKey) this._activeDedup.set(job.dedupKey, job.id);
-            this._readyHeap.push(this._byId.get(job.id));
+          const restoredJob = this._byId.get(job.id);
+          if (restoredJob.status === JOB_STATUSES.QUEUED) {
+            if (restoredJob.dedupKey) this._activeDedup.set(restoredJob.dedupKey, restoredJob.id);
+            if (restoredJob.runAt <= Date.now()) {
+              this._readyHeap.push(restoredJob);
+            } else {
+              this._delayedHeap.push(restoredJob);
+            }
           }
         }
         for (const dead of snap.dead || []) {
@@ -82,6 +87,8 @@ export class JournaledQueue extends JobQueue {
       if (this._byId.has(d.id)) super.fail(d.id, d.error || "failed", { now: rec.ts });
     } else if (rec.op === "CANCEL") {
       if (this._byId.has(d.id)) super.cancel(d.id);
+    } else if (rec.op === "REPLAY_DEAD") {
+      if (this.dlq.get(d.id)) super.replayDead(d.id, { now: rec.ts });
     }
   }
 
@@ -134,6 +141,12 @@ export class JournaledQueue extends JobQueue {
   fail(id, err, opts = {}) {
     const job = super.fail(id, err, opts);
     this._appendWal("FAIL", { id, error: job.error });
+    return job;
+  }
+
+  replayDead(jobId, opts = {}) {
+    const job = super.replayDead(jobId, opts);
+    this._appendWal("REPLAY_DEAD", { id: job.id });
     return job;
   }
 

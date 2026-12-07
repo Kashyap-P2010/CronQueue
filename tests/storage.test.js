@@ -96,3 +96,19 @@ test("LockFile blocks concurrent active locks and reclaims expired stale locks",
   assert.equal(l2.release(), true);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+
+test("checkpoint + REPLAY_DEAD WAL entries survive restart cleanly", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-ckpt-"));
+  const q1 = new JournaledQueue(dir);
+  const job = q1.enqueue("sync", { v: 1 }, { maxAttempts: 1, now: 1000 });
+  q1.next(1000);
+  q1.fail(job.id, new Error("boom"), { now: 1005 });
+  q1.checkpoint();
+  q1.replayDead(job.id, { now: 2000 });
+
+  const q2 = new JournaledQueue(dir).restore();
+  assert.equal(q2.dlq.size(), 0);
+  assert.equal(q2.get(job.id).status, "queued");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
