@@ -20,7 +20,8 @@ export class WorkflowRunner {
 
   async run(initialInput = {}, runOpts = {}) {
     this.graph.validate();
-    const results = {};
+    const resumeState = runOpts.resumeFrom || null;
+    const results = resumeState ? { ...(resumeState.results || {}) } : {};
     const errors = {};
     const status = new Map();
     const ac = new AbortController();
@@ -28,15 +29,21 @@ export class WorkflowRunner {
       if (runOpts.signal.aborted) ac.abort(runOpts.signal.reason);
       else runOpts.signal.addEventListener("abort", () => ac.abort(runOpts.signal.reason), { once: true });
     }
-    for (const id of this.graph.nodes.keys()) status.set(id, "pending");
+    for (const id of this.graph.nodes.keys()) {
+      const prev = resumeState && resumeState.statuses ? resumeState.statuses[id] : null;
+      status.set(id, prev === "completed" || prev === "skipped" ? prev : "pending");
+    }
 
     const total = this.graph.nodes.size;
     const completedOrder = [];
-    let settled = 0;
+    let settled = Array.from(status.values()).filter((s) => s !== "pending").length;
+    const pauseAfterStep = runOpts.pauseAfterStep || null;
+    let paused = false;
     let failedAny = false;
 
     while (settled < total) {
       if (failedAny && this.failurePolicy === "failFast") break;
+      if (paused) break;
       if (ac.signal.aborted) break;
 
       const ready = [];
@@ -52,6 +59,7 @@ export class WorkflowRunner {
         if (failedParent) {
           status.set(node.id, "cancelled");
           settled += 1;
+          if (pauseAfterStep && node.id === pauseAfterStep) paused = true;
           return;
         }
         const ctx = { input: initialInput, results: { ...results }, stepId: node.id, signal: ac.signal };
@@ -61,12 +69,14 @@ export class WorkflowRunner {
           if ((node.joinMode === "all" && anySkipped) || (node.joinMode === "any" && allSkipped)) {
             status.set(node.id, "skipped");
             settled += 1;
+          if (pauseAfterStep && node.id === pauseAfterStep) paused = true;
             return;
           }
         }
         if (node.runIf && !node.runIf(ctx)) {
           status.set(node.id, "skipped");
           settled += 1;
+          if (pauseAfterStep && node.id === pauseAfterStep) paused = true;
           return;
         }
         status.set(node.id, "running");
@@ -81,12 +91,15 @@ export class WorkflowRunner {
           if (this.failurePolicy === "failFast") ac.abort(err);
         } finally {
           settled += 1;
+          if (pauseAfterStep && node.id === pauseAfterStep) paused = true;
         }
       }));
     }
 
-    for (const [id, st] of status.entries()) {
-      if (st === "pending") status.set(id, "cancelled");
+    if (!paused) {
+      for (const [id, st] of status.entries()) {
+        if (st === "pending") status.set(id, "cancelled");
+      }
     }
 
     const compensated = [];
@@ -106,7 +119,8 @@ export class WorkflowRunner {
     }
 
     return {
-      ok: !failedAny && !ac.signal.aborted,
+      ok: !failedAny && !ac.signal.aborted && !paused,
+      paused,
       results,
       errors,
       compensated,

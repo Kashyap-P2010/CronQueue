@@ -117,3 +117,21 @@ test("joinMode 'any' continues diamond merge when one optional branch is skipped
   assert.equal(out.statuses.finalize, "completed");
   assert.equal(out.results.finalize, "backup");
 });
+
+
+test("WorkflowRunner supports pauseAfterStep checkpoint and resumed execution", async () => {
+  const wf = createWorkflow({ concurrency: 1 })
+    .step("s1", { run: () => 10 })
+    .step("s2", { dependsOn: ["s1"], run: ({ results }) => results.s1 + 5 })
+    .step("s3", { dependsOn: ["s2"], run: ({ results }) => results.s2 * 2 });
+
+  const first = await wf.run({}, { pauseAfterStep: "s2" });
+  assert.equal(first.paused, true);
+  assert.equal(first.statuses.s2, "completed");
+  assert.equal(first.statuses.s3, "pending");
+
+  const final = await wf.run({}, { resumeFrom: first });
+  assert.equal(final.ok, true);
+  assert.equal(final.paused, false);
+  assert.equal(final.results.s3, 30);
+});
