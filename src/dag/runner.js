@@ -31,6 +31,7 @@ export class WorkflowRunner {
     for (const id of this.graph.nodes.keys()) status.set(id, "pending");
 
     const total = this.graph.nodes.size;
+    const completedOrder = [];
     let settled = 0;
     let failedAny = false;
 
@@ -69,6 +70,7 @@ export class WorkflowRunner {
         try {
           results[node.id] = typeof node.run === "function" ? await node.run(ctx) : undefined;
           status.set(node.id, "completed");
+          completedOrder.push(node.id);
         } catch (err) {
           failedAny = true;
           errors[node.id] = err instanceof Error ? err.message : String(err);
@@ -84,10 +86,27 @@ export class WorkflowRunner {
       if (st === "pending") status.set(id, "cancelled");
     }
 
+    const compensated = [];
+    if (failedAny) {
+      for (let i = completedOrder.length - 1; i >= 0; i -= 1) {
+        const sid = completedOrder[i];
+        const sNode = this.graph.nodes.get(sid);
+        if (sNode && sNode.compensate) {
+          try {
+            await sNode.compensate({ input: initialInput, results: { ...results }, errors, stepId: sid });
+            compensated.push(sid);
+          } catch (compErr) {
+            errors[`${sid}:compensate`] = compErr instanceof Error ? compErr.message : String(compErr);
+          }
+        }
+      }
+    }
+
     return {
       ok: !failedAny && !ac.signal.aborted,
       results,
       errors,
+      compensated,
       statuses: Object.fromEntries(status.entries())
     };
   }
