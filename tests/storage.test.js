@@ -63,3 +63,21 @@ test("WalJournal.compact truncates older sequence entries safely", () => {
   assert.equal(e3.seq, 3);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+import { JournaledQueue } from "../src/index.js";
+
+
+test("JournaledQueue replays WAL after crash and reaps stalled active leases", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-rec-"));
+  const q1 = new JournaledQueue(dir, { leaseMs: 100 });
+  const j1 = q1.enqueue("etl", { table: "orders" }, { maxAttempts: 2, now: 1000 });
+  q1.enqueue("notify", { user: 5 }, { now: 1000 });
+  q1.next(1000); // j1 becomes active without completing before crash
+
+  const q2 = new JournaledQueue(dir, { leaseMs: 100 }).restore();
+  assert.equal(q2.get(j1.id).status, "active");
+  const reaped = q2.reapStalled(1150);
+  assert.equal(reaped.length, 1);
+  assert.equal(q2.get(j1.id).status, "queued");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
