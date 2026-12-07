@@ -36,3 +36,9 @@ export function decodeFrame(line) {
   }
   return JSON.parse(body);
 }
+
+
+export function verifyFrameLine(line) {
+  const parsed = decodeFrame(line);
+  return { valid: true, seq: parsed.seq, op: parsed.op };
+}

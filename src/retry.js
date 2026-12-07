@@ -39,8 +39,11 @@ export function computeBackoff(attempt, opts = {}) {
 }
 
 
-export function canRetryJob(job, err = null) {
+export function canRetryJob(job, err = null, retryIf = null) {
   if (err && (Boolean(err.permanent) || err.name === "PermanentError")) {
+    return false;
+  }
+  if (typeof retryIf === "function" && err && !retryIf(err, job)) {
     return false;
   }
   return job.attempts < job.maxAttempts;

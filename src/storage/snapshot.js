@@ -13,17 +13,8 @@ export class SnapshotStore {
   }
 
   save(snapshotObj) {
-    const payload = JSON.stringify({
-      version: 1,
-      savedAt: Date.now(),
-      walSeq: Number(snapshotObj.walSeq || 0),
-      jobs: snapshotObj.jobs || [],
-      dead: snapshotObj.dead || []
-    });
-    const framed = JSON.stringify({
-      crc: crc32Hex(payload),
-      payload
-    });
+    const payload = JSON.stringify({ version: 1, savedAt: Date.now(), walSeq: Number(snapshotObj.walSeq || 0), jobs: snapshotObj.jobs || [], dead: snapshotObj.dead || [] });
+    const framed = JSON.stringify({ crc: crc32Hex(payload), payload });
     const tmpPath = `${this.filePath}.tmp.${process.pid}`;
     fs.writeFileSync(tmpPath, framed, "utf8");
     fs.renameSync(tmpPath, this.filePath);

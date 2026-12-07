@@ -106,4 +106,8 @@ export class WorkflowGraph {
     }
     return order;
   }
+
+  listRoots() {
+    return Array.from(this.nodes.values()).filter((n) => n.dependsOn.length === 0).map((n) => n.id);
+  }
 }

@@ -6,20 +6,13 @@ function assertPositiveLimit(value, minAllowed, fieldLabel) {
   return value;
 }
 
-const RATE_LIMITER_MODES = Object.freeze({
-  tokenBucketBurst: "continuous refill leaky bucket smoothing bursty spikes",
-  slidingWindowFairness: "per group timestamps horizon isolating noisy tenants",
-  quotaDeficitFormula: "millisecond replenishment lag ceiling calculation"
-});
+
 export class TokenBucketLimiter {
   constructor(opts = {}) {
-    const rawCap = opts.maxTokens !== undefined ? opts.maxTokens : opts.capacity;
-    const cap = Number(rawCap !== undefined ? rawCap : 10);
-    const rate = Number(opts.refillPerSec !== undefined ? opts.refillPerSec : 5);
-    assertPositiveLimit(cap, 1, "maxTokens");
-    assertPositiveLimit(rate, 1e-9, "refillPerSec");
-    this.maxTokens = cap;
-    this.refillPerSec = rate;
+    const cap = Number(opts.maxTokens ?? opts.capacity ?? 10);
+    const rate = Number(opts.refillPerSec ?? 5);
+    this.maxTokens = assertPositiveLimit(cap, 1, "maxTokens");
+    this.refillPerSec = assertPositiveLimit(rate, 1e-9, "refillPerSec");
     this._buckets = new Map();
   }
 
@@ -51,24 +44,20 @@ export class TokenBucketLimiter {
   waitTimeMs(key = "default", cost = 1, now = Date.now()) {
     const st = this._getState(key, now);
     if (st.tokens + 1e-9 >= cost) return 0;
-    const deficit = cost - st.tokens;
-    return Math.ceil((deficit / this.refillPerSec) * 1000);
+    return Math.ceil(((cost - st.tokens) / this.refillPerSec) * 1000);
   }
 }
 
 
 export class SlidingWindowLimiter {
   constructor(opts = {}) {
-    const limit = Number(opts.limit !== undefined ? opts.limit : 10);
-    const windowMs = Number(opts.windowMs !== undefined ? opts.windowMs : 1000);
+    const limit = Number(opts.limit ?? 10);
+    const windowMs = Number(opts.windowMs ?? 1000);
     if (!Number.isInteger(limit) || limit < 1) {
       throw new Error("[CronQueue] SlidingWindow limit must be an integer >= 1");
     }
-    if (!Number.isFinite(windowMs) || windowMs < 1) {
-      throw new Error("[CronQueue] SlidingWindow windowMs must be >= 1");
-    }
     this.limit = limit;
-    this.windowMs = windowMs;
+    this.windowMs = assertPositiveLimit(windowMs, 1, "SlidingWindow windowMs");
     this._stamps = new Map();
   }
 
@@ -80,9 +69,7 @@ export class SlidingWindowLimiter {
       return arr;
     }
     const cutoff = now - this.windowMs;
-    while (arr.length > 0 && arr[0] <= cutoff) {
-      arr.shift();
-    }
+    while (arr.length > 0 && arr[0] <= cutoff) arr.shift();
     return arr;
   }
 
@@ -96,12 +83,6 @@ export class SlidingWindowLimiter {
 
   waitTimeMs(key = "default", _cost = 1, now = Date.now()) {
     const arr = this._prune(key, now);
-    if (arr.length < this.limit) return 0;
-    return Math.max(1, (arr[0] + this.windowMs) - now);
+    return arr.length < this.limit ? 0 : Math.max(1, (arr[0] + this.windowMs) - now);
   }
-}
-
-
-export function describeRateLimiterPolicies() {
-  return { ...RATE_LIMITER_MODES };
 }

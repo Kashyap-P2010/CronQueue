@@ -64,32 +64,24 @@ export class JournaledQueue extends JobQueue {
 
   _applyWalRecord(rec) {
     const d = rec.data || {};
-    if (rec.op === "ENQUEUE") {
-      if (!this._byId.has(d.id)) {
-        super.enqueue(d.name, d.payload, { ...d, id: d.id, now: d.createdAt });
-      }
-    } else if (rec.op === "START") {
-      const job = this._byId.get(d.id);
-      if (job) {
-        this._readyHeap.removeByKey(job.id);
-        this._delayedHeap.removeByKey(job.id);
-        job.attempts = Number(d.attempts || job.attempts);
-        job.startedAt = d.ts || rec.ts;
-        job.leaseAt = d.ts || rec.ts;
-        transitionJob(job, JOB_STATUSES.ACTIVE, {}, job.startedAt);
-      }
-    } else if (rec.op === "TOUCH") {
-      const job = this._byId.get(d.id);
-      if (job) job.leaseAt = d.ts || rec.ts;
-    } else if (rec.op === "COMPLETE") {
-      if (this._byId.has(d.id)) super.complete(d.id, d.result);
-    } else if (rec.op === "FAIL") {
-      if (this._byId.has(d.id)) super.fail(d.id, d.error || "failed", { now: rec.ts });
-    } else if (rec.op === "CANCEL") {
-      if (this._byId.has(d.id)) super.cancel(d.id);
-    } else if (rec.op === "REPLAY_DEAD") {
-      if (this.dlq.get(d.id)) super.replayDead(d.id, { now: rec.ts });
+    const ts = d.ts || rec.ts;
+    const job = this._byId.get(d.id);
+    if (rec.op === "ENQUEUE" && !job) return super.enqueue(d.name, d.payload, { ...d, id: d.id, now: d.createdAt });
+    if (rec.op === "REPLAY_DEAD" && this.dlq.get(d.id)) return super.replayDead(d.id, { now: rec.ts });
+    if (!job) return null;
+    if (rec.op === "START") {
+      this._readyHeap.removeByKey(job.id);
+      this._delayedHeap.removeByKey(job.id);
+      job.attempts = Number(d.attempts || job.attempts);
+      job.startedAt = ts;
+      job.leaseAt = ts;
+      return transitionJob(job, JOB_STATUSES.ACTIVE, {}, ts);
     }
+    if (rec.op === "TOUCH") { job.leaseAt = ts; return job; }
+    if (rec.op === "COMPLETE") return super.complete(d.id, d.result);
+    if (rec.op === "FAIL") return super.fail(d.id, d.error || "failed", { now: rec.ts });
+    if (rec.op === "CANCEL") return super.cancel(d.id);
+    return null;
   }
 
   _appendWal(op, data) {
@@ -100,18 +92,8 @@ export class JournaledQueue extends JobQueue {
 
   enqueue(name, payload = {}, opts = {}) {
     const job = super.enqueue(name, payload, opts);
-    this._appendWal("ENQUEUE", {
-      id: job.id,
-      name: job.name,
-      payload: job.payload,
-      priority: job.priority,
-      runAt: job.runAt,
-      createdAt: job.createdAt,
-      dedupKey: job.dedupKey,
-      groupKey: job.groupKey,
-      maxAttempts: job.maxAttempts,
-      timeoutMs: job.timeoutMs
-    });
+    const { id, name: jName, payload: pl, priority, runAt, createdAt, dedupKey, groupKey, maxAttempts, timeoutMs } = job;
+    this._appendWal("ENQUEUE", { id, name: jName, payload: pl, priority, runAt, createdAt, dedupKey, groupKey, maxAttempts, timeoutMs });
     return job;
   }
 
@@ -181,16 +163,4 @@ export class JournaledQueue extends JobQueue {
   }
 }
 
-const JOURNAL_RECOVERY_PHASES = Object.freeze({
-  lockAcquisition: "advisory process sentinel mutual exclusion guard",
-  snapshotHydration: "atomic temporary rename checkpoint materialization",
-  walTailReplay: "idempotent monotonic journal fold forward sweep",
-  stalledLeaseSweep: "expired worker claim heartbeat reclaim pass",
-  compactionWatermark: "retained sequence boundary trimming old frames",
-  quarantineIntegrity: "deadletter payload checksum audit preservation"
-});
 
-
-export function listRecoveryPhases() {
-  return { ...JOURNAL_RECOVERY_PHASES };
-}

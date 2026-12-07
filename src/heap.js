@@ -57,6 +57,11 @@ export class MinHeap {
     return this._nodes.slice();
   }
 
+  clear() {
+    this._nodes.length = 0;
+    this._index.clear();
+  }
+
   removeByKey(key) {
     if (!this._keyFn) return null;
     const idx = this._index.get(key);

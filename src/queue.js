@@ -95,6 +95,16 @@ export class JobQueue {
     return id ? this._byId.get(id) || null : null;
   }
 
+  _requireJob(id) {
+    const job = this._byId.get(id);
+    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    return job;
+  }
+
+  _releaseDedup(job) {
+    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+  }
+
   _promoteDelayed(now) {
     while (this._delayedHeap.size() > 0 && this._delayedHeap.peek().runAt <= now) {
       const job = this._delayedHeap.pop();
@@ -139,8 +149,7 @@ export class JobQueue {
   }
 
   reprioritize(id, nextPriority) {
-    const job = this._byId.get(id);
-    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    const job = this._requireJob(id);
     if (!Number.isFinite(nextPriority)) throw new Error("[CronQueue] priority must be finite");
     job.priority = Number(nextPriority);
     this._readyHeap.updateKey(id);
@@ -174,8 +183,7 @@ export class JobQueue {
   }
 
   cancel(id) {
-    const job = this._byId.get(id);
-    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    const job = this._requireJob(id);
     if (job.status === JOB_STATUSES.ACTIVE) {
       const ac = this._activeControllers.get(id);
       if (ac) ac.abort(new Error("[CronQueue] Job cancelled while running"));
@@ -185,22 +193,20 @@ export class JobQueue {
     transitionJob(job, JOB_STATUSES.CANCELLED);
     this._readyHeap.removeByKey(id);
     this._delayedHeap.removeByKey(id);
-    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    this._releaseDedup(job);
     this._checkDrain();
     return true;
   }
 
   complete(id, result) {
-    const job = this._byId.get(id);
-    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    const job = this._requireJob(id);
     job.finishedAt = Date.now();
-    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    this._releaseDedup(job);
     return transitionJob(job, JOB_STATUSES.COMPLETED, { result }, job.finishedAt);
   }
 
   fail(id, err, opts = {}) {
-    const job = this._byId.get(id);
-    if (!job) throw new Error(`[CronQueue] Unknown job id: '${id}'`);
+    const job = this._requireJob(id);
     const now = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
     const msg = err instanceof Error ? err.message : String(err);
 
@@ -217,7 +223,7 @@ export class JobQueue {
     }
 
     job.finishedAt = now;
-    if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
+    this._releaseDedup(job);
     if (opts.deadLetter !== false) {
       this.dlq.push(job, msg);
       return job;
@@ -396,6 +402,7 @@ export class JobQueue {
     return this._readyHeap.size() + this._delayedHeap.size();
   }
 }
+
 
 
 export function createQueue(opts = {}) {

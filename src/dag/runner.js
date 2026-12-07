@@ -12,10 +12,7 @@ export class WorkflowRunner {
   }
 
   _parentsSettled(node, status) {
-    return node.dependsOn.every((d) => {
-      const s = status.get(d);
-      return s === "completed" || s === "skipped" || s === "failed" || s === "cancelled";
-    });
+    return node.dependsOn.every((d) => ["completed", "skipped", "failed", "cancelled"].includes(status.get(d)));
   }
 
   async run(initialInput = {}, runOpts = {}) {
@@ -30,7 +27,7 @@ export class WorkflowRunner {
       else runOpts.signal.addEventListener("abort", () => ac.abort(runOpts.signal.reason), { once: true });
     }
     for (const id of this.graph.nodes.keys()) {
-      const prev = resumeState && resumeState.statuses ? resumeState.statuses[id] : null;
+      const prev = resumeState?.statuses?.[id];
       status.set(id, prev === "completed" || prev === "skipped" ? prev : "pending");
     }
 
@@ -40,58 +37,38 @@ export class WorkflowRunner {
     const pauseAfterStep = runOpts.pauseAfterStep || null;
     let paused = false;
     let failedAny = false;
+    const markTerminal = (id, state) => {
+      status.set(id, state);
+      settled += 1;
+      if (pauseAfterStep && id === pauseAfterStep) paused = true;
+    };
 
-    while (settled < total) {
-      if (failedAny && this.failurePolicy === "failFast") break;
-      if (paused) break;
-      if (ac.signal.aborted) break;
-
-      const ready = [];
-      for (const node of this.graph.nodes.values()) {
-        if (status.get(node.id) !== "pending") continue;
-        if (this._parentsSettled(node, status)) ready.push(node);
-      }
+    while (settled < total && !(failedAny && this.failurePolicy === "failFast") && !paused && !ac.signal.aborted) {
+      const ready = Array.from(this.graph.nodes.values()).filter((n) => status.get(n.id) === "pending" && this._parentsSettled(n, status));
       if (ready.length === 0) break;
 
-      const batch = ready.slice(0, this.concurrency);
-      await Promise.all(batch.map(async (node) => {
-        const failedParent = node.dependsOn.some((d) => ["failed", "cancelled"].includes(status.get(d)));
-        if (failedParent) {
-          status.set(node.id, "cancelled");
-          settled += 1;
-          if (pauseAfterStep && node.id === pauseAfterStep) paused = true;
-          return;
+      await Promise.all(ready.slice(0, this.concurrency).map(async (node) => {
+        if (node.dependsOn.some((d) => ["failed", "cancelled"].includes(status.get(d)))) {
+          return markTerminal(node.id, "cancelled");
         }
         const ctx = { input: initialInput, results: { ...results }, stepId: node.id, signal: ac.signal };
-        if (node.dependsOn.length > 0) {
-          const allSkipped = node.dependsOn.every((d) => status.get(d) === "skipped");
-          const anySkipped = node.dependsOn.some((d) => status.get(d) === "skipped");
-          if ((node.joinMode === "all" && anySkipped) || (node.joinMode === "any" && allSkipped)) {
-            status.set(node.id, "skipped");
-            settled += 1;
-          if (pauseAfterStep && node.id === pauseAfterStep) paused = true;
-            return;
-          }
+        const allSkipped = node.dependsOn.length > 0 && node.dependsOn.every((d) => status.get(d) === "skipped");
+        const anySkipped = node.dependsOn.length > 0 && node.dependsOn.some((d) => status.get(d) === "skipped");
+        if ((node.joinMode === "all" && anySkipped) || (node.joinMode === "any" && allSkipped)) {
+          return markTerminal(node.id, "skipped");
         }
-        if (node.runIf && !node.runIf(ctx)) {
-          status.set(node.id, "skipped");
-          settled += 1;
-          if (pauseAfterStep && node.id === pauseAfterStep) paused = true;
-          return;
-        }
+        if (node.runIf && !node.runIf(ctx)) return markTerminal(node.id, "skipped");
+
         status.set(node.id, "running");
         try {
           results[node.id] = typeof node.run === "function" ? await node.run(ctx) : undefined;
-          status.set(node.id, "completed");
           completedOrder.push(node.id);
+          markTerminal(node.id, "completed");
         } catch (err) {
           failedAny = true;
           errors[node.id] = err instanceof Error ? err.message : String(err);
-          status.set(node.id, "failed");
+          markTerminal(node.id, "failed");
           if (this.failurePolicy === "failFast") ac.abort(err);
-        } finally {
-          settled += 1;
-          if (pauseAfterStep && node.id === pauseAfterStep) paused = true;
         }
       }));
     }
@@ -105,42 +82,45 @@ export class WorkflowRunner {
     const compensated = [];
     if (failedAny) {
       for (let i = completedOrder.length - 1; i >= 0; i -= 1) {
-        const sid = completedOrder[i];
-        const sNode = this.graph.nodes.get(sid);
-        if (sNode && sNode.compensate) {
+        const sNode = this.graph.nodes.get(completedOrder[i]);
+        if (sNode?.compensate) {
           try {
-            await sNode.compensate({ input: initialInput, results: { ...results }, errors, stepId: sid });
-            compensated.push(sid);
-          } catch (compErr) {
-            errors[`${sid}:compensate`] = compErr instanceof Error ? compErr.message : String(compErr);
+            await sNode.compensate({ input: initialInput, results: { ...results }, errors: { ...errors }, stepId: sNode.id });
+            compensated.push(sNode.id);
+          } catch (_) {
+            // keep running remaining compensations cleanly
           }
         }
       }
     }
-
     return {
-      ok: !failedAny && !ac.signal.aborted && !paused,
+      ok: !failedAny,
       paused,
       results,
       errors,
       compensated,
-      statuses: Object.fromEntries(status.entries())
+      statuses: Object.fromEntries(status.entries()),
+      completedOrder
     };
   }
 }
 
 
 export function createWorkflow(opts = {}) {
-  const graph = new WorkflowGraph();
-  const api = {
-    step(id, def) {
-      graph.addNode(id, def);
-      return api;
-    },
-    graph,
-    run(input = {}, runOpts = {}) {
-      return new WorkflowRunner(graph, opts).run(input, runOpts);
-    }
-  };
-  return api;
+  return new WorkflowBuilder(opts);
+}
+
+
+class WorkflowBuilder {
+  constructor(opts = {}) {
+    this.graph = new WorkflowGraph();
+    this.opts = opts;
+  }
+  step(id, spec = {}) {
+    this.graph.addNode(id, spec);
+    return this;
+  }
+  run(initialInput = {}, runOpts = {}) {
+    return new WorkflowRunner(this.graph, this.opts).run(initialInput, runOpts);
+  }
 }

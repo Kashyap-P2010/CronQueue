@@ -18,26 +18,16 @@ export class DeadLetterQueue {
       this._entries.delete(oldestKey);
     }
     transitionJob(job, JOB_STATUSES.DEAD, { error: reason || job.error });
-    const entry = {
-      jobId: job.id,
-      name: job.name,
-      reason: job.error || reason || "exhausted retries",
-      deadAt: Date.now(),
-      attempts: job.attempts,
-      job
-    };
+    const entry = { jobId: job.id, name: job.name, reason: job.error || reason || "exhausted retries", deadAt: Date.now(), attempts: job.attempts, job };
     this._entries.set(job.id, entry);
     return entry;
   }
 
-  get(jobId) {
-    return this._entries.get(jobId) || null;
-  }
+  get(jobId) { return this._entries.get(jobId) || null; }
 
   list(filterName = null) {
     const items = Array.from(this._entries.values());
-    if (!filterName) return items;
-    return items.filter((e) => e.name === filterName);
+    return filterName ? items.filter((e) => e.name === filterName) : items;
   }
 
   remove(jobId) {
