@@ -7,34 +7,48 @@ export class WorkflowRunner {
     this.concurrency = Math.max(1, Number(opts.concurrency || 4));
   }
 
+  _isNodeReady(node, status) {
+    return node.dependsOn.every((d) => {
+      const s = status.get(d);
+      return s === "completed" || s === "skipped";
+    });
+  }
+
   async run(initialInput = {}) {
     this.graph.validate();
     const results = {};
     const status = new Map();
-    for (const id of this.graph.nodes.keys()) {
-      status.set(id, "pending");
-    }
+    for (const id of this.graph.nodes.keys()) status.set(id, "pending");
 
     const total = this.graph.nodes.size;
-    let completed = 0;
+    let settled = 0;
 
-    while (completed < total) {
+    while (settled < total) {
       const ready = [];
       for (const node of this.graph.nodes.values()) {
         if (status.get(node.id) !== "pending") continue;
-        const depsReady = node.dependsOn.every((d) => status.get(d) === "completed");
-        if (depsReady) ready.push(node);
+        if (this._isNodeReady(node, status)) ready.push(node);
       }
       if (ready.length === 0) break;
 
       const batch = ready.slice(0, this.concurrency);
       await Promise.all(batch.map(async (node) => {
-        status.set(node.id, "running");
         const ctx = { input: initialInput, results: { ...results }, stepId: node.id };
-        const val = typeof node.run === "function" ? await node.run(ctx) : undefined;
-        results[node.id] = val;
+        const parentSkipped = node.dependsOn.some((d) => status.get(d) === "skipped");
+        if (parentSkipped && node.joinMode === "all") {
+          status.set(node.id, "skipped");
+          settled += 1;
+          return;
+        }
+        if (node.runIf && !node.runIf(ctx)) {
+          status.set(node.id, "skipped");
+          settled += 1;
+          return;
+        }
+        status.set(node.id, "running");
+        results[node.id] = typeof node.run === "function" ? await node.run(ctx) : undefined;
         status.set(node.id, "completed");
-        completed += 1;
+        settled += 1;
       }));
     }
 

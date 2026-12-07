@@ -39,3 +39,24 @@ test("WorkflowRunner fans out independent DAG branches and forwards results", as
   assert.equal(out.ok, true);
   assert.equal(out.results.join, 40);
 });
+
+
+test("runIf skips disabled branch and propagates skip to dependent children", async () => {
+  let childRan = false;
+  const wf = createWorkflow()
+    .step("check", { run: () => ({ deploy: false }) })
+    .step("publish", {
+      dependsOn: ["check"],
+      runIf: ({ results }) => Boolean(results.check.deploy),
+      run: () => "published"
+    })
+    .step("announce", {
+      dependsOn: ["publish"],
+      run: () => { childRan = true; }
+    });
+
+  const out = await wf.run();
+  assert.equal(out.statuses.publish, "skipped");
+  assert.equal(out.statuses.announce, "skipped");
+  assert.equal(childRan, false);
+});
