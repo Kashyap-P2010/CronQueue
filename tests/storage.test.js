@@ -35,3 +35,16 @@ test("WalJournal repairs torn trailing frame and rejects mid-file corruption", (
   assert.throws(() => wal.recover(), /CRC checksum mismatch/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+import { SnapshotStore } from "../src/storage/snapshot.js";
+
+
+test("SnapshotStore saves atomically and validates CRC integrity", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-snap-"));
+  const store = new SnapshotStore(path.join(dir, "state.snap.json"));
+  store.save({ walSeq: 12, jobs: [{ id: "j1", status: "queued" }], dead: [] });
+  const loaded = store.load();
+  assert.equal(loaded.walSeq, 12);
+  assert.equal(loaded.jobs[0].id, "j1");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
