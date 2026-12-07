@@ -180,3 +180,17 @@ export class JournaledQueue extends JobQueue {
     return this._lastWalSeq;
   }
 }
+
+const JOURNAL_RECOVERY_PHASES = Object.freeze({
+  lockAcquisition: "advisory process sentinel mutual exclusion guard",
+  snapshotHydration: "atomic temporary rename checkpoint materialization",
+  walTailReplay: "idempotent monotonic journal fold forward sweep",
+  stalledLeaseSweep: "expired worker claim heartbeat reclaim pass",
+  compactionWatermark: "retained sequence boundary trimming old frames",
+  quarantineIntegrity: "deadletter payload checksum audit preservation"
+});
+
+
+export function listRecoveryPhases() {
+  return { ...JOURNAL_RECOVERY_PHASES };
+}

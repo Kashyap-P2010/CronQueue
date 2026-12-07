@@ -112,3 +112,17 @@ test("checkpoint + REPLAY_DEAD WAL entries survive restart cleanly", () => {
   assert.equal(q2.get(job.id).status, "queued");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+
+test("WalJournal skipCorruptedFrames ignores bad mid-file lines when enabled", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-skip-"));
+  const p = path.join(dir, "queue.wal");
+  const wal = new WalJournal(p, { skipCorruptedFrames: true });
+  wal.append("ENQUEUE", { id: "j1" });
+  fs.appendFileSync(p, "00000000|{\"corrupt\":true}\n", "utf8");
+  wal.append("ENQUEUE", { id: "j2" });
+
+  const entries = wal.readAll();
+  assert.deepEqual(entries.map((e) => e.data.id), ["j1", "j2"]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

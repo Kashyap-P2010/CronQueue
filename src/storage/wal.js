@@ -11,6 +11,7 @@ export class WalJournal {
     }
     this.filePath = path.resolve(filePath);
     this.truncateTornTail = opts.truncateTornTail !== false;
+    this.skipCorruptedFrames = Boolean(opts.skipCorruptedFrames);
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
     this._seq = 0;
   }
@@ -48,6 +49,9 @@ export class WalJournal {
         if (isLast && this.truncateTornTail) {
           droppedTail = true;
           break;
+        }
+        if (this.skipCorruptedFrames) {
+          continue;
         }
         throw err;
       }
