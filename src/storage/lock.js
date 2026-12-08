@@ -41,3 +41,8 @@ export class LockFile {
     return true;
   }
 }
+
+
+export function isDirectoryLocked(lockPath) {
+  return fs.existsSync(path.resolve(lockPath));
+}
