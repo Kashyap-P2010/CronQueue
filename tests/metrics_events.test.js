@@ -73,3 +73,23 @@ test("MetricsCollector tracks counters and computes p50/p95/p99 latency", () => 
   assert.equal(snap.latency.p99Ms, 99);
   assert.equal(snap.jobs.sync.failures, 5);
 });
+
+import { toPrometheus, evaluateHealth } from "../src/metrics.js";
+import { createQueue } from "../src/index.js";
+
+
+test("toPrometheus and evaluateHealth report metrics and thresholds cleanly", () => {
+  const emptySnap = new MetricsCollector().snapshot();
+  assert.equal(emptySnap.latency.avgMs, 0);
+
+  const m = new MetricsCollector();
+  m.recordEvent("completed");
+  m.recordDuration("mail", 12, true);
+  const prom = toPrometheus(m.snapshot());
+  assert.match(prom, /cronqueue_jobs_total\{status="completed"\} 1/);
+  assert.match(prom, /cronqueue_duration_ms\{quantile="0\.95"\} 12/);
+
+  const q = createQueue();
+  const h = evaluateHealth(q, m.snapshot(), { maxDead: 5 });
+  assert.equal(h.status, "healthy");
+});

@@ -46,7 +46,7 @@ export class MetricsCollector {
         samples: sorted.length,
         minMs: sorted.length ? sorted[0] : 0,
         maxMs: sorted.length ? sorted[sorted.length - 1] : 0,
-        avgMs: Math.round((total / sorted.length) * 100) / 100,
+        avgMs: sorted.length ? Math.round((total / sorted.length) * 100) / 100 : 0,
         p50Ms: percentile(sorted, 50),
         p95Ms: percentile(sorted, 95),
         p99Ms: percentile(sorted, 99)
@@ -54,4 +54,37 @@ export class MetricsCollector {
       jobs: Object.fromEntries(this._byJob.entries())
     };
   }
+}
+
+
+export function toPrometheus(snap, prefix = "cronqueue") {
+  const lines = [
+    `# TYPE ${prefix}_jobs_total counter`,
+    `${prefix}_jobs_total{status="enqueued"} ${snap.counts.enqueued}`,
+    `${prefix}_jobs_total{status="completed"} ${snap.counts.completed}`,
+    `${prefix}_jobs_total{status="failed"} ${snap.counts.failed}`,
+    `${prefix}_jobs_total{status="retried"} ${snap.counts.retried}`,
+    `${prefix}_jobs_total{status="dead"} ${snap.counts.dead}`,
+    `# TYPE ${prefix}_duration_ms summary`,
+    `${prefix}_duration_ms{quantile="0.5"} ${snap.latency.p50Ms}`,
+    `${prefix}_duration_ms{quantile="0.95"} ${snap.latency.p95Ms}`,
+    `${prefix}_duration_ms{quantile="0.99"} ${snap.latency.p99Ms}`
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+
+export function evaluateHealth(queue, metricsSnap, thresholds = {}) {
+  const maxDead = Number(thresholds.maxDead ?? 50);
+  const maxQueued = Number(thresholds.maxQueued ?? 5000);
+  const dlqSize = queue && queue.dlq ? queue.dlq.size() : 0;
+  const queuedSize = queue ? queue.size() : 0;
+  const ok = dlqSize <= maxDead && queuedSize <= maxQueued;
+  return {
+    status: ok ? "healthy" : "degraded",
+    queued: queuedSize,
+    dlq: dlqSize,
+    completed: metricsSnap.counts.completed,
+    dead: metricsSnap.counts.dead
+  };
 }
