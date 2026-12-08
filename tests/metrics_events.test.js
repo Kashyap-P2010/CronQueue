@@ -56,3 +56,20 @@ test("MiddlewareChain runs onion order and blocks duplicate next() calls", async
   const bad = new MiddlewareChain().use(async (_c, next) => { await next(); await next(); });
   await assert.rejects(() => bad.execute({}, () => 1), /multiple times/);
 });
+
+import { MetricsCollector } from "../src/metrics.js";
+
+
+test("MetricsCollector tracks counters and computes p50/p95/p99 latency", () => {
+  const m = new MetricsCollector();
+  for (let i = 1; i <= 100; i += 1) {
+    m.recordEvent("completed");
+    m.recordDuration("sync", i, i <= 95);
+  }
+  const snap = m.snapshot();
+  assert.equal(snap.counts.completed, 100);
+  assert.equal(snap.latency.p50Ms, 50);
+  assert.equal(snap.latency.p95Ms, 95);
+  assert.equal(snap.latency.p99Ms, 99);
+  assert.equal(snap.jobs.sync.failures, 5);
+});

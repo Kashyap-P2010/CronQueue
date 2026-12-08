@@ -56,3 +56,8 @@ export function transitionJob(job, nextStatus, details = {}, now = Date.now()) {
   job.history.push({ status: nextStatus, at: now });
   return job;
 }
+
+
+export function cloneJobRecord(job) {
+  return { ...job, history: job.history ? [...job.history] : [] };
+}

@@ -25,6 +25,11 @@ export class EventBus {
   }
 
 
+  listenerCount(eventName) {
+    const set = this._listeners.get(eventName);
+    return set ? set.size : 0;
+  }
+
   off(eventName, fn) {
     const set = this._listeners.get(eventName);
     if (!set) return false;
