@@ -93,3 +93,24 @@ test("toPrometheus and evaluateHealth report metrics and thresholds cleanly", ()
   const h = evaluateHealth(q, m.snapshot(), { maxDead: 5 });
   assert.equal(h.status, "healthy");
 });
+
+
+test("JobQueue emits lifecycle events and applies use() middleware hooks", async () => {
+  const q = createQueue();
+  const eventsSeen = [];
+  q.events.on("enqueue", (j) => eventsSeen.push(`enq:${j.name}`));
+  q.events.on("complete", (j) => eventsSeen.push(`done:${j.result.tag}`));
+
+  q.use(async (ctx, next) => {
+    ctx.prefix = "mw-";
+    return next();
+  });
+  q.process("tag", async (job, ctx) => ({ tag: `${ctx.prefix}${job.payload.v}` }));
+  q.enqueue("tag", { v: "ok" });
+  q.start();
+  await q.drain();
+  q.stop();
+
+  assert.deepEqual(eventsSeen, ["enq:tag", "done:mw-ok"]);
+  assert.equal(q.metrics.snapshot().counts.completed, 1);
+});
