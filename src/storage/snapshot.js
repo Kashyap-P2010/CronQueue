@@ -31,3 +31,11 @@ export class SnapshotStore {
     return JSON.parse(wrapper.payload);
   }
 }
+
+
+export function readSnapshotSummary(filePath) {
+  const store = new SnapshotStore(filePath);
+  const data = store.load();
+  if (!data) return null;
+  return { walSeq: data.walSeq, jobCount: data.jobs.length, deadCount: data.dead.length, savedAt: data.savedAt };
+}

@@ -1,9 +1,12 @@
 {
   "name": "cronqueue",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Zero-dependency persistent job queue, cron scheduler, and DAG workflow runner",
   "type": "module",
   "main": "./src/index.js",
+  "bin": {
+    "cronqueue": "./bin/cronqueue.js"
+  },
   "exports": {
     ".": "./src/index.js",
     "./cron": "./src/cron/schedule.js",
@@ -12,7 +15,8 @@
     "./dag": "./src/dag/runner.js"
   },
   "files": [
-    "src/"
+    "src/",
+    "bin/"
   ],
   "engines": {
     "node": ">=18.0.0"
@@ -25,7 +29,8 @@
     "wal",
     "recovery",
     "dlq",
-    "dag"
+    "dag",
+    "cli"
   ],
   "scripts": {
     "test": "node --test"
