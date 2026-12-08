@@ -23,3 +23,33 @@ test("formatTable aligns variable-width columns cleanly", () => {
   assert.equal(lines.length, 4);
   assert.match(lines[1], /^--+  ------+$/);
 });
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { runCliCommand } from "../src/cli/commands.js";
+import { JournaledQueue } from "../src/index.js";
+
+
+test("CLI validate, next, status, dlq, and compact operate cleanly", () => {
+  const v = runCliCommand(["validate", "*/10 * * * *", "--json"]);
+  assert.equal(JSON.parse(v.stdout).valid, true);
+
+  const n = runCliCommand(["next", "@daily", "--count", "2", "--json"]);
+  assert.equal(JSON.parse(n.stdout).runs.length, 2);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-cli-"));
+  const q = new JournaledQueue(dir);
+  const j = q.enqueue("email", { to: "x" }, { maxAttempts: 1, now: 1000 });
+  q.next(1000);
+  q.fail(j.id, new Error("smtp down"), { now: 1005 });
+
+  const st = runCliCommand(["status", "--dir", dir, "--json"]);
+  assert.equal(JSON.parse(st.stdout).dlq, 1);
+
+  const rp = runCliCommand(["dlq", "replay", "--dir", dir, "--id", j.id, "--json"]);
+  assert.deepEqual(JSON.parse(rp.stdout).replayed, [j.id]);
+  const cmp = runCliCommand(["compact", "--dir", dir, "--json"]);
+  assert.ok(JSON.parse(cmp.stdout).walSeq >= 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
