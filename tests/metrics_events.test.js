@@ -23,3 +23,36 @@ test("EventBus supports on, once, wildcard '*', and unsubscribe", () => {
     "*:complete:2"
   ]);
 });
+
+import { MiddlewareChain } from "../src/middleware.js";
+
+
+test("MiddlewareChain runs onion order and blocks duplicate next() calls", async () => {
+  const chain = new MiddlewareChain();
+  const trace = [];
+  chain.use(async (_ctx, next) => {
+    trace.push("m1:in");
+    const r = await next();
+    trace.push("m1:out");
+    return r;
+  });
+  chain.use(async (ctx, next) => {
+    trace.push("m2:in");
+    ctx.tag = "wrapped";
+    const r = await next();
+    trace.push("m2:out");
+    return r;
+  });
+
+  const ctx = {};
+  const res = await chain.execute(ctx, () => {
+    trace.push("handler");
+    return 99;
+  });
+  assert.equal(res, 99);
+  assert.equal(ctx.tag, "wrapped");
+  assert.deepEqual(trace, ["m1:in", "m2:in", "handler", "m2:out", "m1:out"]);
+
+  const bad = new MiddlewareChain().use(async (_c, next) => { await next(); await next(); });
+  await assert.rejects(() => bad.execute({}, () => 1), /multiple times/);
+});

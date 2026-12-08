@@ -1,0 +1,28 @@
+export class MiddlewareChain {
+  constructor() {
+    this._hooks = [];
+  }
+
+  use(fn) {
+    if (typeof fn !== "function") {
+      throw new Error("[CronQueue] Middleware must be a function");
+    }
+    this._hooks.push(fn);
+    return this;
+  }
+
+  async execute(ctx, finalHandler) {
+    let index = -1;
+    const hooks = this._hooks;
+    async function dispatch(pos) {
+      if (pos <= index) {
+        throw new Error("[CronQueue] Middleware called next() multiple times");
+      }
+      index = pos;
+      const fn = pos === hooks.length ? finalHandler : hooks[pos];
+      if (!fn) return undefined;
+      return fn(ctx, () => dispatch(pos + 1));
+    }
+    return dispatch(0);
+  }
+}
