@@ -40,6 +40,10 @@ export class DeadLetterQueue {
     return count;
   }
 
+  olderThan(cutoffMs) {
+    return this.list().filter((e) => e.deadAt < cutoffMs);
+  }
+
   size() {
     return this._entries.size;
   }

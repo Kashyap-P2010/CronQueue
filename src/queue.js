@@ -3,6 +3,9 @@ import { JOB_STATUSES, createJobRecord, transitionJob } from "./job.js";
 import { CronSchedule } from "./cron/schedule.js";
 import { computeBackoff, canRetryJob } from "./retry.js";
 import { DeadLetterQueue } from "./dlq.js";
+import { EventBus } from "./events.js";
+import { MiddlewareChain } from "./middleware.js";
+import { MetricsCollector } from "./metrics.js";
 
 function compareReady(a, b) {
   if (a.priority !== b.priority) return a.priority - b.priority;
@@ -24,6 +27,9 @@ export class JobQueue {
     this._activeControllers = new Map();
     this.dlq = new DeadLetterQueue({ maxSize: opts.dlqMaxSize || 500 });
     this.limiter = opts.limiter || null;
+    this.events = opts.events || new EventBus();
+    this.middleware = new MiddlewareChain();
+    this.metrics = opts.metrics || new MetricsCollector();
     this._handlers = new Map();
     this._schedules = new Map();
     this._readyHeap = new MinHeap(compareReady, (j) => j.id);
@@ -34,6 +40,11 @@ export class JobQueue {
     this._paused = false;
     this._timer = null;
     this._drainWaiters = [];
+  }
+
+  use(middlewareFn) {
+    this.middleware.use(middlewareFn);
+    return this;
   }
 
   process(name, handler) {
@@ -144,6 +155,8 @@ export class JobQueue {
     } else {
       this._delayedHeap.push(record);
     }
+    this.metrics.recordEvent("enqueued");
+    this.events.emit("enqueue", record);
     this._schedulePump();
     return record;
   }
@@ -179,7 +192,9 @@ export class JobQueue {
     if (!job) return null;
     job.startedAt = now;
     job.attempts += 1;
-    return transitionJob(job, JOB_STATUSES.ACTIVE, {}, now);
+    transitionJob(job, JOB_STATUSES.ACTIVE, {}, now);
+    this.events.emit("start", job);
+    return job;
   }
 
   cancel(id) {
@@ -202,7 +217,11 @@ export class JobQueue {
     const job = this._requireJob(id);
     job.finishedAt = Date.now();
     this._releaseDedup(job);
-    return transitionJob(job, JOB_STATUSES.COMPLETED, { result }, job.finishedAt);
+    transitionJob(job, JOB_STATUSES.COMPLETED, { result }, job.finishedAt);
+    this.metrics.recordEvent("completed");
+    if (job.startedAt) this.metrics.recordDuration(job.name, job.finishedAt - job.startedAt, true);
+    this.events.emit("complete", job);
+    return job;
   }
 
   fail(id, err, opts = {}) {
@@ -217,6 +236,8 @@ export class JobQueue {
       job.runAt = now + delay;
       transitionJob(job, JOB_STATUSES.RETRYING, { error: msg }, now);
       job.status = JOB_STATUSES.QUEUED;
+      this.metrics.recordEvent("retried");
+      this.events.emit("retry", job);
       this._delayedHeap.push(job);
       this._schedulePump();
       return job;
@@ -224,10 +245,15 @@ export class JobQueue {
 
     job.finishedAt = now;
     this._releaseDedup(job);
+    if (job.startedAt) this.metrics.recordDuration(job.name, now - job.startedAt, false);
     if (opts.deadLetter !== false) {
+      this.metrics.recordEvent("dead");
       this.dlq.push(job, msg);
+      this.events.emit("dlq", job);
       return job;
     }
+    this.metrics.recordEvent("failed");
+    this.events.emit("fail", job);
     return transitionJob(job, JOB_STATUSES.FAILED, { error: msg }, now);
   }
 
@@ -311,7 +337,8 @@ export class JobQueue {
     this._activeControllers.set(job.id, ac);
     let timeoutHandle = null;
     try {
-      const execPromise = Promise.resolve(handler(job, { signal: ac.signal }));
+      const ctx = { job, signal: ac.signal };
+      const execPromise = this.middleware.execute(ctx, () => handler(job, ctx));
       let out;
       if (job.timeoutMs > 0) {
         out = await Promise.race([

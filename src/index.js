@@ -9,3 +9,6 @@ export { TokenBucketLimiter, SlidingWindowLimiter } from "./limiter.js";
 export { JournaledQueue } from "./recovery.js";
 export { WorkflowGraph, DagCycleError } from "./dag/graph.js";
 export { WorkflowRunner, createWorkflow } from "./dag/runner.js";
+export { EventBus } from "./events.js";
+export { MiddlewareChain } from "./middleware.js";
+export { MetricsCollector, toPrometheus, evaluateHealth } from "./metrics.js";
