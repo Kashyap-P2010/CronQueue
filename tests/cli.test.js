@@ -68,3 +68,11 @@ test("CLI parses negative --tz offset and validates JSON DAG files", () => {
   assert.deepEqual(JSON.parse(res.stdout).order, ["a", "b"]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+
+test("typescript declarations cover primary public exports cleanly", () => {
+  const dts = fs.readFileSync(new URL("../src/index.d.ts", import.meta.url), "utf8");
+  assert.match(dts, /export class JournaledQueue extends JobQueue/);
+  assert.match(dts, /export class WorkflowRunner/);
+  assert.match(dts, /export function createSchedule/);
+});
