@@ -15,7 +15,7 @@ export function parseCliArgs(argv) {
       } else {
         const key = arg.slice(2);
         const nxt = argv[i + 1];
-        if (nxt !== undefined && !nxt.startsWith("-")) {
+        if (nxt !== undefined && (!nxt.startsWith("-") || /^-[0-9]/.test(nxt))) {
           flags[key] = nxt;
           i += 1;
         } else {
@@ -25,7 +25,7 @@ export function parseCliArgs(argv) {
     } else if (arg.startsWith("-") && arg.length === 2) {
       const key = arg.slice(1);
       const nxt = argv[i + 1];
-      if (nxt !== undefined && !nxt.startsWith("-")) {
+      if (nxt !== undefined && (!nxt.startsWith("-") || /^-[0-9]/.test(nxt))) {
         flags[key] = nxt;
         i += 1;
       } else {

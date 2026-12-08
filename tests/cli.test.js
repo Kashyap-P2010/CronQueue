@@ -53,3 +53,18 @@ test("CLI validate, next, status, dlq, and compact operate cleanly", () => {
   assert.ok(JSON.parse(cmp.stdout).walSeq >= 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+
+test("CLI parses negative --tz offset and validates JSON DAG files", () => {
+  const neg = runCliCommand(["next", "0 12 * * *", "--tz", "-300", "--count", "1", "--json"]);
+  assert.equal(JSON.parse(neg.stdout).runs.length, 1);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-dagcli-"));
+  const f = path.join(dir, "flow.json");
+  fs.writeFileSync(f, JSON.stringify({
+    nodes: [{ id: "a" }, { id: "b", dependsOn: ["a"] }]
+  }), "utf8");
+  const res = runCliCommand(["dag-validate", f, "--json"]);
+  assert.deepEqual(JSON.parse(res.stdout).order, ["a", "b"]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

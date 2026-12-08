@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import { parseCron, describeCron } from "../cron/parser.js";
+import { WorkflowGraph } from "../dag/graph.js";
 import { CronSchedule } from "../cron/schedule.js";
 import { JournaledQueue } from "../recovery.js";
 import { parseCliArgs } from "./args.js";
@@ -23,7 +25,9 @@ export function runCliCommand(argv) {
       "  next <expr> [--count N] [--tz MIN]",
       "  status --dir <path>",
       "  dlq list|replay|purge --dir <path> [--id JOB_ID]",
-      "  compact --dir <path>"
+      "  inspect <jobId> --dir <path>",
+  "  dag-validate <file.json>",
+  "  compact --dir <path>"
     ].join("\n");
     return reply({ usage }, usage);
   }
@@ -71,6 +75,23 @@ export function runCliCommand(argv) {
       return reply({ purged: removed }, `Purged ${removed} DLQ record(s).`);
     }
     throw new Error(`[CronQueue] Unknown dlq action: '${action}'`);
+  }
+
+  if (cmd === "dag-validate") {
+    const file = parsed.args[0];
+    if (!file) throw new Error("[CronQueue] dag-validate requires a JSON graph file");
+    const spec = JSON.parse(fs.readFileSync(file, "utf8"));
+    const graph = new WorkflowGraph();
+    for (const node of spec.nodes || []) graph.addNode(node.id, node);
+    const order = graph.topologicalOrder();
+    return reply({ valid: true, order }, `DAG VALID: ${order.join(" -> ")}`);
+  }
+
+  if (cmd === "inspect") {
+    const jobId = parsed.args[0];
+    const job = queue.get(jobId);
+    if (!job) throw new Error(`[CronQueue] Job '${jobId}' not found`);
+    return reply(job, `${job.id} (${job.name}) status=${job.status} attempts=${job.attempts}`);
   }
 
   if (cmd === "compact") {
