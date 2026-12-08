@@ -3,6 +3,10 @@ export class MiddlewareChain {
     this._hooks = [];
   }
 
+  count() {
+    return this._hooks.length;
+  }
+
   use(fn) {
     if (typeof fn !== "function") {
       throw new Error("[CronQueue] Middleware must be a function");
