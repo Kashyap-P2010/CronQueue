@@ -1,14 +1,41 @@
 # cronqueue
 
-Lightweight background job queue, cron scheduler, and DAG workflow runner for Node with zero dependencies.
+Zero-dependency embedded job queue, 5/6-field cron scheduler, rate limiter, CRC-protected WAL persistence, DAG workflow engine, and CLI for Node.js.
+
+## Features
+
+- Priority min-heap queue with FIFO tie-breaking, delayed `runAt`, deduplication keys, and anti-starvation priority aging
+- 5/6-field cron parser (`@hourly`, `@daily`, `MON-FRI`, steps, UTC offsets, leap-year skipping) and recurring schedule overlap policies
+- Fixed/linear/exponential + jitter backoff, `AbortController` timeouts, Dead-Letter Queue replay, token-bucket & sliding-window rate limits
+- Append-only CRC32 WAL journal, atomic checkpoint compaction, stalled-lease reaper, and cooperative lockfiles
+- DAG workflow runner (`failFast` / `continueIndependent`, `runIf`, `joinMode: "any"`, reverse rollback hooks, pause/resume)
+- Event bus, onion middleware hooks, latency percentiles (`p50`/`p95`/`p99`), Prometheus output, and `cronqueue` CLI
 
 ## Quick Start
 
 ```javascript
-import { createQueue } from "./src/index.js";
+import { createQueue, createWorkflow } from "cronqueue";
 
-const queue = createQueue();
-const job = queue.enqueue("sync-users", { batch: 1 });
-const next = queue.next();
-queue.complete(next.id, { synced: 12 });
+const queue = createQueue({ concurrency: 2 });
+queue.process("send-email", async (job) => ({ sentTo: job.payload.to }));
+queue.enqueue("send-email", { to: "dev@example.com" });
+
+queue.start();
+await queue.drain();
+queue.stop();
+
+const res = await createWorkflow()
+  .step("load", { run: () => [1, 2, 3] })
+  .step("total", { dependsOn: ["load"], run: ({ results }) => results.load.reduce((a, b) => a + b, 0) })
+  .run();
+```
+
+## CLI
+
+```bash
+cronqueue validate "*/15 9-17 * * MON-FRI"
+cronqueue next "@daily" --count 3 --tz 330
+cronqueue status --dir ./.cronqueue
+cronqueue dlq replay --dir ./.cronqueue --json
+cronqueue compact --dir ./.cronqueue
 ```
