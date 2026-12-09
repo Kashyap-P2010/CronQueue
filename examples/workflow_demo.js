@@ -18,3 +18,6 @@ queue.start();
 await queue.drain();
 queue.stop();
 console.log("Workflow sum:", workflowResult.results.sum, "Completed jobs:", queue.metrics.snapshot().counts.completed);
+
+import { renderWorkflowMermaid } from "../src/dag/visualizer.js";
+console.log(renderWorkflowMermaid(flow.graph));

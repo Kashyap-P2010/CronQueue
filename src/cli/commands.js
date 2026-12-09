@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { parseCron, describeCron } from "../cron/parser.js";
 import { WorkflowGraph } from "../dag/graph.js";
+import { renderWorkflowMermaid } from "../dag/visualizer.js";
 import { CronSchedule } from "../cron/schedule.js";
 import { JournaledQueue } from "../recovery.js";
 import { parseCliArgs } from "./args.js";
@@ -10,7 +11,7 @@ import { ShardCoordinator } from "../cluster/coordinator.js";
 export function runCliCommand(argv) {
   const parsed = parseCliArgs(argv);
   const cmd = parsed.command;
-  const reply = (obj, textOut) => ({ exitCode: 0, stdout: parsed.flags.json ? JSON.stringify(obj, null, 2) : textOut });
+  const reply = (obj, textOut) => ({ exitCode: 0, stdout: parsed.flags.quiet ? "" : (parsed.flags.json ? JSON.stringify(obj, null, 2) : textOut) });
 
   if (cmd === "version") return reply({ name: "cronqueue", version: "0.8.0" }, "cronqueue v0.8.0");
   if (cmd === "shard-plan") {
@@ -43,7 +44,8 @@ export function runCliCommand(argv) {
     const graph = new WorkflowGraph();
     for (const node of spec.nodes || []) graph.addNode(node.id, node);
     const order = graph.topologicalOrder();
-    return reply({ valid: true, order }, `DAG VALID: ${order.join(" -> ")}`);
+    const mermaid = parsed.flags.mermaid ? renderWorkflowMermaid(graph) : undefined;
+    return reply({ valid: true, order, mermaid }, mermaid ? `${mermaid}\n` : `DAG VALID: ${order.join(" -> ")}`);
   }
 
   const queue = new JournaledQueue(String(parsed.flags.dir || "./.cronqueue")).restore();
