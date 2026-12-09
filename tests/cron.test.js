@@ -89,3 +89,20 @@ test("describeCron summarizes canonical schedules cleanly", () => {
   const txt = describeCron("@hourly");
   assert.equal(txt, "min=0 hr=* dom=* mon=* dow=*");
 });
+
+import { CalendarWindow } from "../src/cron/calendar.js";
+
+
+test("CalendarWindow blocks holidays, blackout hours, and adds bounded jitter", () => {
+  const cal = new CalendarWindow({
+    holidays: ["2025-12-25"],
+    blackoutHours: [2, 3],
+    allowedWeekdays: [1, 2, 3, 4, 5],
+    maxJitterMs: 500
+  });
+  assert.throws(() => cal.addHoliday("12/25/2025"), /YYYY-MM-DD/);
+  assert.equal(cal.isBlocked(new Date("2025-12-25T10:00:00Z")), true);
+  assert.equal(cal.isBlocked(new Date("2025-12-24T02:15:00Z")), true);
+  assert.equal(cal.isBlocked(new Date("2025-12-24T10:00:00Z")), false);
+  assert.equal(cal.applyJitter(1000, () => 0.4), 1200);
+});
