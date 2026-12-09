@@ -98,3 +98,16 @@ test("WalJournal skipCorruptedFrames ignores bad mid-file lines when enabled", (
   wal.append("ENQUEUE", { id: "j2" });
   assert.deepEqual(wal.readAll().map((e) => e.data.id), ["j1", "j2"]);
 }));
+
+
+import { exportQueueBundle, readQueueBundle } from "../src/storage/archive.js";
+
+test("exportQueueBundle and readQueueBundle verify portable archive checksums", () => withTempDir("cq-arch-", (dir) => {
+  const q = new JournaledQueue(dir);
+  q.enqueue("backup-job", { shard: 2 }, { now: 1000 });
+  const archivePath = path.join(dir, "export.bundle.json");
+  assert.ok(exportQueueBundle(q, archivePath).bytes > 20);
+  const parsed = readQueueBundle(archivePath);
+  assert.equal(parsed.format, "cronqueue-bundle-v1");
+  assert.equal(parsed.jobs[0].name, "backup-job");
+}));
