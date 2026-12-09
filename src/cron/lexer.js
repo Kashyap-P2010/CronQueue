@@ -5,7 +5,8 @@ export const CRON_MACROS = Object.freeze({
   "@weekly": "0 0 * * 0",
   "@daily": "0 0 * * *",
   "@midnight": "0 0 * * *",
-  "@hourly": "0 * * * *"
+  "@hourly": "0 * * * *",
+  "@weekdays": "0 9 * * MON-FRI"
 });
 
 const MONTH_ALIASES = {
@@ -51,4 +52,9 @@ export function normalizeCronToken(raw, fieldName) {
 
 export function hasCronMacro(expr) {
   return typeof expr === "string" && expr.trim().startsWith("@");
+}
+
+
+export function listCronMacros() {
+  return Object.keys(CRON_MACROS);
 }

@@ -114,3 +114,23 @@ test("JobQueue emits lifecycle events and applies use() middleware hooks", async
   assert.deepEqual(eventsSeen, ["enq:tag", "done:mw-ok"]);
   assert.equal(q.metrics.snapshot().counts.completed, 1);
 });
+
+import { TraceRecorder } from "../src/tracer.js";
+import { createTimingMiddleware } from "../src/middleware.js";
+
+
+test("TraceRecorder and createTimingMiddleware record execution spans and elapsed times", async () => {
+  const tr = new TraceRecorder();
+  const s1 = tr.startSpan("fast");
+  tr.endSpan(s1);
+  const s2 = tr.startSpan("failing", { step: 2 }, s1.spanId);
+  tr.endSpan(s2, new Error("timeout"));
+  assert.equal(tr.list().length, 2);
+  assert.equal(tr.list()[1].status, "error");
+
+  const recorded = [];
+  const mw = createTimingMiddleware((info) => recorded.push(info));
+  await mw({ job: { name: "ping" } }, async () => "pong");
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0].job.name, "ping");
+});
