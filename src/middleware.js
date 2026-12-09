@@ -30,3 +30,17 @@ export class MiddlewareChain {
     return dispatch(0);
   }
 }
+
+
+export function createTimingMiddleware(onTiming) {
+  return async (ctx, next) => {
+    const start = Date.now();
+    try {
+      return await next();
+    } finally {
+      if (typeof onTiming === "function") {
+        onTiming({ job: ctx.job, elapsedMs: Math.max(0, Date.now() - start) });
+      }
+    }
+  };
+}

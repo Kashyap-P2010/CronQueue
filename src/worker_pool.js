@@ -36,8 +36,9 @@ export class WorkerPool {
     return this._activeControllers.size;
   }
 
-  async dispatch(job, handler, middleware, callbacks) {
+  async dispatch(job, handler, middleware, callbacks, tracer = null) {
     this._activeCount += 1;
+    const span = tracer ? tracer.startSpan(job.name, { jobId: job.id }) : null;
     const ac = new AbortController();
     this._activeControllers.set(job.id, ac);
     let timeoutHandle = null;
@@ -63,8 +64,10 @@ export class WorkerPool {
       if (ac.signal.aborted) {
         throw ac.signal.reason || new Error("[CronQueue] Job aborted");
       }
+      if (tracer && span) tracer.endSpan(span, null);
       callbacks.onComplete(job, out);
     } catch (err) {
+      if (tracer && span) tracer.endSpan(span, err);
       callbacks.onError(job, err, ac.signal.aborted);
     } finally {
       if (timeoutHandle) clearTimeout(timeoutHandle);

@@ -54,5 +54,9 @@ export function readQueueBundle(bundleFile) {
   if (!raw || typeof raw.body !== "string" || crc32Buffer(raw.body) !== raw.checksum) {
     throw new Error("[CronQueue] Archive bundle checksum mismatch");
   }
-  return JSON.parse(raw.body);
+  const parsedBody = JSON.parse(raw.body);
+  if (parsedBody?.format !== "cronqueue-bundle-v1") {
+    throw new Error(`[CronQueue] Unsupported archive bundle format: '${parsedBody?.format}'`);
+  }
+  return parsedBody;
 }

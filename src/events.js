@@ -24,10 +24,16 @@ export class EventBus {
     return this.on(eventName, wrapper);
   }
 
-
   listenerCount(eventName) {
     const set = this._listeners.get(eventName);
     return set ? set.size : 0;
+  }
+
+
+  removeAll(eventName = null) {
+    if (eventName) return this._listeners.delete(eventName);
+    this._listeners.clear();
+    return true;
   }
 
   off(eventName, fn) {
