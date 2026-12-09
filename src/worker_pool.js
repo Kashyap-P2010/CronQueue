@@ -13,9 +13,14 @@ export class WorkerPool {
     return this._activeCount;
   }
 
+  stats() {
+    return { concurrency: this.concurrency, active: this._activeCount, available: Math.max(0, this.concurrency - this._activeCount) };
+  }
+
   hasCapacity() {
     return this._activeCount < this.concurrency;
   }
+
 
   abortRunning(jobId, reason) {
     const ac = this._activeControllers.get(jobId);
@@ -23,7 +28,6 @@ export class WorkerPool {
     ac.abort(reason);
     return true;
   }
-
 
   abortAll(reason) {
     for (const ac of this._activeControllers.values()) {

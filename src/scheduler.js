@@ -39,6 +39,21 @@ export class CronRegistry {
     return this._entries.delete(name);
   }
 
+  pauseSchedule(name) {
+    const entry = this._entries.get(name);
+    if (!entry) return false;
+    entry.paused = true;
+    return true;
+  }
+
+  resumeSchedule(name, now = Date.now()) {
+    const entry = this._entries.get(name);
+    if (!entry) return false;
+    entry.paused = false;
+    entry.nextRunAt = entry.sched.nextRun(now).getTime();
+    return true;
+  }
+
   list() {
     return Array.from(this._entries.values()).map((e) => ({
       name: e.name,

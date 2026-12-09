@@ -42,3 +42,8 @@ export function verifyFrameLine(line) {
   const parsed = decodeFrame(line);
   return { valid: true, seq: parsed.seq, op: parsed.op };
 }
+
+
+export function crc32Buffer(buf) {
+  return crc32Hex(Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf), "utf8"));
+}
