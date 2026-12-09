@@ -12,3 +12,7 @@ export { WorkflowRunner, createWorkflow } from "./dag/runner.js";
 export { EventBus } from "./events.js";
 export { MiddlewareChain } from "./middleware.js";
 export { MetricsCollector, toPrometheus, evaluateHealth } from "./metrics.js";
+export { CronRegistry } from "./scheduler.js";
+export { WorkerPool } from "./worker_pool.js";
+export { ShardCoordinator } from "./cluster/coordinator.js";
+export { CalendarWindow } from "./cron/calendar.js";

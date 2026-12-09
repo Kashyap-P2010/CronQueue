@@ -51,3 +51,16 @@ test("end-to-end persistent queue + cron + retry + DAG + prometheus flow", async
   assert.equal(health.status, "healthy");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+import { ShardCoordinator, CalendarWindow } from "../src/index.js";
+
+
+test("ShardCoordinator and CalendarWindow integrate cleanly with exports", () => {
+  const sc = new ShardCoordinator({ partitionCount: 4 });
+  sc.registerWorker("w-a", 100);
+  sc.registerWorker("w-b", 100);
+  assert.equal(Object.keys(sc.clusterSummary()).length, 2);
+
+  const cal = new CalendarWindow({ blackoutHours: [1] });
+  assert.equal(cal.isBlocked(new Date("2025-01-01T01:30:00Z")), true);
+});

@@ -218,3 +218,42 @@ export function createWorkflow(opts?: { concurrency?: number; failurePolicy?: "f
   graph: WorkflowGraph;
   run(input?: Record<string, unknown>, runOpts?: Record<string, unknown>): Promise<Record<string, unknown>>;
 };
+
+
+export class CronRegistry {
+  register(name: string, cronExpr: string, payload?: unknown, opts?: JobOptions & { overlap?: "skip" | "queue" | "replace"; paused?: boolean }): unknown;
+  unregister(name: string): boolean;
+  list(): Record<string, unknown>[];
+  tick(now?: number, isHolidayFn?: ((date: Date) => boolean) | null): JobRecord[];
+}
+
+
+export class WorkerPool {
+  readonly concurrency: number;
+  constructor(opts?: { concurrency?: number });
+  activeCount(): number;
+  hasCapacity(): boolean;
+  abortRunning(jobId: string, reason?: unknown): boolean;
+  abortAll(reason?: unknown): number;
+}
+
+
+export class ShardCoordinator {
+  readonly partitionCount: number;
+  constructor(opts?: { partitionCount?: number; heartbeatTtlMs?: number });
+  partitionForKey(key: string): number;
+  registerWorker(workerId: string, now?: number): number[];
+  heartbeat(workerId: string, now?: number): boolean;
+  evictStale(now?: number): string[];
+  partitionsFor(workerId: string): number[];
+  ownsKey(workerId: string, routingKey: string): boolean;
+  clusterSummary(): Record<string, number[]>;
+}
+
+
+export class CalendarWindow {
+  constructor(opts?: { holidays?: string[]; blackoutHours?: number[]; allowedWeekdays?: number[]; maxJitterMs?: number });
+  addHoliday(isoDate: string): this;
+  isBlocked(date: Date | number): boolean;
+  applyJitter(timestampMs: number, rng?: () => number): number;
+}
