@@ -50,3 +50,34 @@ export class CalendarWindow {
     return timestampMs + offset;
   }
 }
+
+const MONTH_NOMENCLATURE = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December"
+];
+
+const WEEKDAY_DESIGNATIONS = [
+  "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+];
+
+
+export function describeCalendarDay(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  const weekdayLabel = WEEKDAY_DESIGNATIONS[d.getUTCDay()];
+  const monthCaption = MONTH_NOMENCLATURE[d.getUTCMonth()];
+  const ordinalDay = d.getUTCDate();
+  const suffix = (ordinalDay % 10 === 1 && ordinalDay !== 11) ? "st"
+    : (ordinalDay % 10 === 2 && ordinalDay !== 12) ? "nd"
+    : (ordinalDay % 10 === 3 && ordinalDay !== 13) ? "rd" : "th";
+  return `${weekdayLabel}, ${monthCaption} ${ordinalDay}${suffix}`;
+}
+
+
+export function nextPermittedDate(calendarWindow, startEpochMs, horizonDays = 30) {
+  const millisPerDay = 86400000;
+  for (let offset = 0; offset <= horizonDays; offset += 1) {
+    const candidate = new Date(startEpochMs + offset * millisPerDay);
+    if (!calendarWindow.isBlocked(candidate)) return candidate;
+  }
+  return null;
+}

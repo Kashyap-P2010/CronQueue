@@ -21,3 +21,11 @@ export function formatDurationMs(ms) {
   if (val < 60000) return `${(val / 1000).toFixed(2)}s`;
   return `${(val / 60000).toFixed(1)}m`;
 }
+
+
+export function formatBytes(byteCount) {
+  const b = Math.max(0, Number(byteCount || 0));
+  if (b < 1024) return `${b}B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)}KB`;
+  return `${(b / (1024 * 1024)).toFixed(2)}MB`;
+}

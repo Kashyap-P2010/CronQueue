@@ -40,11 +40,15 @@ export function verifyArchiveIntegrity(bundleFile) {
   const raw = JSON.parse(fs.readFileSync(path.resolve(bundleFile), "utf8"));
   const expectedChecksum = raw && raw.checksum;
   const computedDigest = raw && typeof raw.body === "string" ? crc32Buffer(raw.body) : null;
+  const actualBytes = typeof raw?.body === "string" ? Buffer.byteLength(raw.body, "utf8") : 0;
+  const declaredBytes = Number(raw?.payloadBytes || 0);
+  const byteMatch = declaredBytes === 0 || declaredBytes === actualBytes;
   return {
-    valid: Boolean(computedDigest && expectedChecksum === computedDigest),
+    valid: Boolean(computedDigest && expectedChecksum === computedDigest && byteMatch),
     expectedChecksum,
     computedDigest,
-    declaredBytes: Number(raw?.payloadBytes || 0)
+    declaredBytes,
+    actualBytes
   };
 }
 

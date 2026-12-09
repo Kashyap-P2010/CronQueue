@@ -257,3 +257,34 @@ export class CalendarWindow {
   isBlocked(date: Date | number): boolean;
   applyJitter(timestampMs: number, rng?: () => number): number;
 }
+
+
+export interface TraceSpan {
+  spanId: string;
+  parentSpanId: string | null;
+  name: string;
+  attrs: Record<string, unknown>;
+  startMs: number;
+  endMs: number | null;
+  durationMs: number | null;
+  status: "running" | "ok" | "error";
+  error: string | null;
+}
+
+
+export class TraceRecorder {
+  readonly maxSpans: number;
+  constructor(opts?: { maxSpans?: number });
+  startSpan(name: string, attrs?: Record<string, unknown>, parentSpanId?: string | null): TraceSpan;
+  endSpan(span: TraceSpan, err?: unknown): TraceSpan;
+  slowest(limit?: number): TraceSpan[];
+  list(): TraceSpan[];
+}
+
+
+export function renderWorkflowMermaid(graph: WorkflowGraph, direction?: "TD" | "LR" | "RL" | "BT"): string;
+export function renderWorkflowDot(graph: WorkflowGraph, title?: string): string;
+export function exportQueueBundle(journaledQueue: JournaledQueue, outFile: string): { filePath: string; bytes: number };
+export function readQueueBundle(bundleFile: string): Record<string, unknown>;
+export function createTimingMiddleware(onTiming: (info: { job: JobRecord; elapsedMs: number }) => void): (ctx: Record<string, unknown>, next: () => Promise<unknown>) => Promise<unknown>;
+export function describeBackoffPolicy(opts?: RetryOptions): string;

@@ -74,6 +74,10 @@ export class ShardCoordinator {
     return this._assignments.get(part) === workerId;
   }
 
+  workerCount() {
+    return this._workers.size;
+  }
+
   clusterSummary() {
     const summary = {};
     for (const wid of this._workers.keys()) {
