@@ -135,3 +135,17 @@ test("WorkflowRunner supports pauseAfterStep checkpoint and resumed execution", 
   assert.equal(final.paused, false);
   assert.equal(final.results.s3, 30);
 });
+
+import { renderWorkflowMermaid, renderWorkflowDot } from "../src/dag/visualizer.js";
+
+
+test("renderWorkflowMermaid and renderWorkflowDot emit valid DAG diagrams", () => {
+  const wf = createWorkflow()
+    .step("ingest", { run: () => 1 })
+    .step("process", { dependsOn: ["ingest"], joinMode: "any", run: () => 2 });
+  const mmd = renderWorkflowMermaid(wf.graph, "TD");
+  const dot = renderWorkflowDot(wf.graph, "etl_flow");
+  assert.match(mmd, /^flowchart TD/);
+  assert.match(mmd, /ingest --> process/);
+  assert.match(dot, /digraph etl_flow/);
+});
