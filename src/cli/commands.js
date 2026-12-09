@@ -5,7 +5,8 @@ import { renderWorkflowMermaid } from "../dag/visualizer.js";
 import { CronSchedule } from "../cron/schedule.js";
 import { JournaledQueue } from "../recovery.js";
 import { parseCliArgs } from "./args.js";
-import { formatTable, formatDurationMs } from "./format.js";
+import { formatTable, formatDurationMs, formatBytes } from "./format.js";
+import { exportQueueBundle } from "../storage/archive.js";
 import { ShardCoordinator } from "../cluster/coordinator.js";
 
 export function runCliCommand(argv) {
@@ -13,7 +14,7 @@ export function runCliCommand(argv) {
   const cmd = parsed.command;
   const reply = (obj, textOut) => ({ exitCode: 0, stdout: parsed.flags.quiet ? "" : (parsed.flags.json ? JSON.stringify(obj, null, 2) : textOut) });
 
-  if (cmd === "version") return reply({ name: "cronqueue", version: "0.8.0" }, "cronqueue v0.8.0");
+  if (cmd === "version") return reply({ name: "cronqueue", version: "1.0.0" }, "cronqueue v1.0.0");
   if (cmd === "shard-plan") {
     const partitions = Number(parsed.flags.partitions || 8);
     const workers = parsed.args.length ? parsed.args : ["w1", "w2"];
@@ -75,6 +76,10 @@ export function runCliCommand(argv) {
     const job = queue.get(parsed.args[0]);
     if (!job) throw new Error(`[CronQueue] Job '${parsed.args[0]}' not found`);
     return reply(job, `${job.id} (${job.name}) status=${job.status} attempts=${job.attempts} age=${formatDurationMs(Date.now() - job.createdAt)}`);
+  }
+  if (cmd === "export-bundle") {
+    const info = exportQueueBundle(queue, String(parsed.flags.out || "./cronqueue.bundle.json"));
+    return reply(info, `Exported archive ${info.filePath} (${formatBytes(info.bytes)}).`);
   }
   if (cmd === "compact") {
     const walSeq = queue.checkpoint();

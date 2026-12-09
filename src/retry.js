@@ -48,3 +48,10 @@ export function canRetryJob(job, err = null, retryIf = null) {
   }
   return job.attempts < job.maxAttempts;
 }
+
+
+export function describeBackoffPolicy(opts = {}) {
+  const strategy = opts.strategy || "exponential";
+  const baseMs = Math.max(1, Number(opts.baseMs || 50));
+  return `${strategy}:${baseMs}ms`;
+}

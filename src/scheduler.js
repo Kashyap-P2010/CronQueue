@@ -54,6 +54,7 @@ export class CronRegistry {
     return true;
   }
 
+  // todo persist schedule triggers directly in WAL snapshot metadata
   list() {
     return Array.from(this._entries.values()).map((e) => ({
       name: e.name,

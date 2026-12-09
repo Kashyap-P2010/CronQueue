@@ -64,3 +64,48 @@ test("ShardCoordinator and CalendarWindow integrate cleanly with exports", () =>
   const cal = new CalendarWindow({ blackoutHours: [1] });
   assert.equal(cal.isBlocked(new Date("2025-01-01T01:30:00Z")), true);
 });
+
+import { formatBytes, DIAGNOSTIC_EXIT_HINTS } from "../src/cli/format.js";
+import { runCliCommand } from "../src/cli/commands.js";
+import { verifyArchiveIntegrity, BUNDLE_MANIFEST_NOTES } from "../src/storage/archive.js";
+import { describeCalendarDay, nextPermittedDate, OBSERVANCE_DESCRIPTIONS } from "../src/cron/calendar.js";
+import { renderWorkflowLegend, summarizeWorkflowTopology, GRAPH_PALETTE_THEME } from "../src/dag/visualizer.js";
+import { summarizeTraceBuckets } from "../src/tracer.js";
+import { RECOVERY_OUTCOME_TAGS } from "../src/recovery.js";
+import { CRON_SYNTAX_GLOSSARY } from "../src/cron/lexer.js";
+
+
+test("CLI bundle export, version 1.0.0, and cluster coordinator integration", () => {
+  const v = JSON.parse(runCliCommand(["--version", "--json"]).stdout);
+  assert.equal(v.version, "1.0.0");
+  assert.equal(formatBytes(2048), "2.0KB");
+  assert.ok(DIAGNOSTIC_EXIT_HINTS.malformedCronExpression.length > 0);
+  assert.ok(RECOVERY_OUTCOME_TAGS.cleanFastBoot.length > 0);
+  assert.ok(OBSERVANCE_DESCRIPTIONS.fiscalQuarterClose.length > 0);
+  assert.ok(CRON_SYNTAX_GLOSSARY.canaryProbe.length > 0);
+  assert.ok(BUNDLE_MANIFEST_NOTES.walSequenceCursor.length > 0);
+  assert.ok(GRAPH_PALETTE_THEME.quorumFaninShape.length > 0);
+
+  const cal = new CalendarWindow({ holidays: ["2025-12-25"] });
+  assert.match(describeCalendarDay(new Date("2025-12-25T00:00:00Z")), /December 25th/);
+  assert.ok(nextPermittedDate(cal, Date.UTC(2025, 11, 25)) !== null);
+
+  const wf = createWorkflow().step("extract", { run: () => 1 }).step("load", { dependsOn: ["extract"], run: () => 2 });
+  assert.match(renderWorkflowLegend(wf.graph), /all:/);
+  assert.equal(summarizeWorkflowTopology(wf.graph).peakFanout, 1);
+
+  const sc = new ShardCoordinator({ partitionCount: 4 });
+  sc.registerWorker("shard-alpha");
+  assert.equal(sc.diagnosePartitionSkew().healthTier, "optimalEquilibrium");
+
+  assert.equal(summarizeTraceBuckets([{ durationMs: 0.4 }]).subMillisecond, 1);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cq-bcli-"));
+  const q = new JournaledQueue(dir);
+  q.enqueue("rollup", { hour: 12 }, { now: 1000 });
+  const outPath = path.join(dir, "snap.bundle.json");
+  const exp = JSON.parse(runCliCommand(["export-bundle", "--dir", dir, "--out", outPath, "--json"]).stdout);
+  assert.ok(exp.bytes > 10);
+  assert.equal(verifyArchiveIntegrity(outPath).valid, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
