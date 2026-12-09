@@ -68,4 +68,12 @@ export class ShardCoordinator {
     const part = this.partitionForKey(routingKey);
     return this._assignments.get(part) === workerId;
   }
+
+  clusterSummary() {
+    const summary = {};
+    for (const wid of this._workers.keys()) {
+      summary[wid] = this.partitionsFor(wid);
+    }
+    return summary;
+  }
 }

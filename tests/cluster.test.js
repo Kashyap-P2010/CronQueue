@@ -20,3 +20,17 @@ test("ShardCoordinator balances partitions evenly and evicts expired workers", (
   assert.equal(coord.partitionsFor("node-beta").length, 6);
   assert.equal(coord.ownsKey("node-beta", "invoice:4421"), true);
 });
+
+import { CalendarWindow } from "../src/cron/calendar.js";
+import { createQueue } from "../src/index.js";
+
+
+test("JobQueue skips scheduled runs falling inside CalendarWindow blackout", () => {
+  const cal = new CalendarWindow({ holidays: ["2025-07-04"] });
+  const q = createQueue({ calendarWindow: cal });
+  const base = Date.UTC(2025, 6, 3, 23, 59, 0);
+  q.schedule("billing", "0 0 * * *", {}, { now: base });
+
+  const due = q.tickSchedules(Date.UTC(2025, 6, 4, 0, 0, 0));
+  assert.equal(due.length, 0);
+});

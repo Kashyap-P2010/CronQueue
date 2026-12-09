@@ -31,6 +31,7 @@ export class JobQueue {
     this.events = opts.events || new EventBus();
     this.middleware = new MiddlewareChain();
     this.metrics = opts.metrics || new MetricsCollector();
+    this._calendarWindow = opts.calendarWindow || null;
     this._handlers = new Map();
     this._registry = new CronRegistry((n, p, o) => this.enqueue(n, p, o), (id) => this.cancel(id), (k) => this._findByDedup(k));
     this._readyHeap = new MinHeap(compareReady, (j) => j.id);
