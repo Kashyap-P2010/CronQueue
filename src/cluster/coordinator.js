@@ -22,6 +22,11 @@ export class ShardCoordinator {
     if (!workerId || typeof workerId !== "string") {
       throw new Error("[CronQueue] workerId must be a non-empty string");
     }
+    const existing = this._workers.get(workerId);
+    if (existing) {
+      existing.lastSeenAt = now;
+      return this.partitionsFor(workerId);
+    }
     this._workers.set(workerId, { workerId, joinedAt: now, lastSeenAt: now });
     this._rebalance();
     return this.partitionsFor(workerId);

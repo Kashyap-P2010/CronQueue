@@ -76,3 +76,20 @@ test("typescript declarations cover primary public exports cleanly", () => {
   assert.match(dts, /export class WorkflowRunner/);
   assert.match(dts, /export function createSchedule/);
 });
+
+import { formatDurationMs } from "../src/cli/format.js";
+
+
+test("CLI shard-plan, --version flag, and formatDurationMs work cleanly", () => {
+  assert.equal(formatDurationMs(420), "420ms");
+  assert.equal(formatDurationMs(2500), "2.50s");
+  assert.equal(formatDurationMs(90000), "1.5m");
+
+  const ver = runCliCommand(["--version", "--json"]);
+  assert.equal(JSON.parse(ver.stdout).name, "cronqueue");
+
+  const plan = runCliCommand(["shard-plan", "worker-a", "worker-b", "--partitions", "4", "--json"]);
+  const data = JSON.parse(plan.stdout);
+  assert.equal(data.plan["worker-a"].length, 2);
+  assert.equal(data.plan["worker-b"].length, 2);
+});

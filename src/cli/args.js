@@ -37,7 +37,7 @@ export function parseCliArgs(argv) {
   }
 
   return {
-    command: positionals[0] || "help",
+    command: flags.version || flags.v ? "version" : (positionals[0] || "help"),
     subcommand: positionals[1] || null,
     args: positionals.slice(1),
     flags

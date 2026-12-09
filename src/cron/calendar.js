@@ -31,6 +31,19 @@ export class CalendarWindow {
     return false;
   }
 
+  removeHoliday(isoDate) {
+    return this.holidays.delete(String(isoDate || ""));
+  }
+
+  listBlackoutRules() {
+    return {
+      holidays: Array.from(this.holidays).sort(),
+      blackoutHours: Array.from(this.blackoutHours).sort((a, b) => a - b),
+      allowedWeekdays: this.allowedWeekdays ? Array.from(this.allowedWeekdays).sort((a, b) => a - b) : null,
+      maxJitterMs: this.maxJitterMs
+    };
+  }
+
   applyJitter(timestampMs, rng = Math.random) {
     if (this.maxJitterMs <= 0) return timestampMs;
     const offset = Math.round(rng() * this.maxJitterMs);
