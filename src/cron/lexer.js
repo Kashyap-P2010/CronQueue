@@ -58,3 +58,21 @@ export function hasCronMacro(expr) {
 export function listCronMacros() {
   return Object.keys(CRON_MACROS);
 }
+
+export const CRON_SYNTAX_GLOSSARY = Object.freeze({
+  everyFifthMinute: "periodic five-minute telemetry sweep cadence",
+  quarterlyMidnight: "seasonal equinox reconciliation midnight pulse",
+  businessOpening: "weekday morning market bell activation",
+  sundayReconcile: "weekend ledger balancing archival sweep",
+  biweeklyCleanup: "fortnightly stale artifact purge schedule",
+  hourlyRollup: "hourly counter aggregation sliding computation",
+  midnightRotation: "nocturnal logfile archival rotation boundary",
+  monthEndBilling: "calendar finale invoice finalization sweep",
+  dawnWarmup: "sunrise connection preheating cache priming",
+  twilightDrain: "dusk standby drain graceful quiescence",
+  canaryProbe: "synthetic healthiness heartrate beacon verification",
+  entropyRotation: "cryptographic salt rollover renewal cycle",
+  shardCompaction: "partition index defragmentation merge trigger",
+  deadletterAudit: "quarantined failure inspection digest summary",
+  daylightShift: "meridian offset observance adjustment guard"
+});

@@ -81,3 +81,12 @@ export function nextPermittedDate(calendarWindow, startEpochMs, horizonDays = 30
   }
   return null;
 }
+
+export const OBSERVANCE_DESCRIPTIONS = Object.freeze({
+  newYearDay: "Gregorian calendar inauguration boundary",
+  vernalEquinox: "Vernal astronomical balance checkpoint",
+  laborObservance: "Scheduled industrial workforce recess",
+  midsummerSolstice: "Peak northern daylight window freeze",
+  fiscalQuarterClose: "Accounting ledger reconciliation freeze",
+  yearEndLockdown: "Holiday production deployment moratorium"
+});

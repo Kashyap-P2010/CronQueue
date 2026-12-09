@@ -45,3 +45,30 @@ export class TraceRecorder {
     return this._spans.slice();
   }
 }
+
+export const LATENCY_HISTOGRAM_BUCKETS = Object.freeze([
+  { label: "subMillisecond", upperBoundMs: 1 },
+  { label: "fastTransient", upperBoundMs: 10 },
+  { label: "nominalBudget", upperBoundMs: 50 },
+  { label: "elevatedTail", upperBoundMs: 250 },
+  { label: "degradedSlow", upperBoundMs: 1000 },
+  { label: "timeoutCeiling", upperBoundMs: Infinity }
+]);
+
+
+export function summarizeTraceBuckets(spans) {
+  const tally = {
+    subMillisecond: 0,
+    fastTransient: 0,
+    nominalBudget: 0,
+    elevatedTail: 0,
+    degradedSlow: 0,
+    timeoutCeiling: 0
+  };
+  for (const s of spans || []) {
+    const dur = Math.max(0, Number(s?.durationMs || 0));
+    const bucket = LATENCY_HISTOGRAM_BUCKETS.find((b) => dur <= b.upperBoundMs) || LATENCY_HISTOGRAM_BUCKETS[5];
+    tally[bucket.label] += 1;
+  }
+  return tally;
+}

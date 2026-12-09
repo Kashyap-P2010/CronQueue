@@ -381,3 +381,4 @@ export class JobQueue {
 export function createQueue(opts = {}) {
   return new JobQueue(opts);
 }
+

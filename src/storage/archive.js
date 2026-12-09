@@ -64,3 +64,14 @@ export function readQueueBundle(bundleFile) {
   }
   return parsedBody;
 }
+
+export const BUNDLE_MANIFEST_NOTES = Object.freeze({
+  walSequenceCursor: "monotonic journal watermark captured during serialization",
+  deadletterSnapshots: "quarantined payloads preserved alongside retry metadata",
+  digestAlgorithmTag: "ieee8023 polynomial integrity verification identifier",
+  payloadOctetLength: "uncompressed utf8 serialization byte measurement",
+  lineageGeneration: "monotonically incrementing backup epoch counter",
+  partitionDistribution: "consistent hashing shard ownership mapping",
+  retentionHorizonDays: "recommended archival expiration longevity threshold",
+  compactionSiblingRef: "preceding baseline snapshot pedigree pointer"
+});

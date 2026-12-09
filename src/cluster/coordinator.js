@@ -78,6 +78,17 @@ export class ShardCoordinator {
     return this._workers.size;
   }
 
+  diagnosePartitionSkew() {
+    const counts = Array.from(this._workers.keys()).map((w) => this.partitionsFor(w).length);
+    const highest = counts.length ? Math.max(...counts) : 0;
+    const lowest = counts.length ? Math.min(...counts) : 0;
+    const skewDelta = highest - lowest;
+    const healthTier = counts.length === 0 ? "unprovisionedNoWorkers"
+      : skewDelta <= 1 ? "optimalEquilibrium"
+      : skewDelta <= 3 ? "minorSkewAdvisory" : "rebalanceRecommended";
+    return { workerTotal: counts.length, highest, lowest, skewDelta, healthTier };
+  }
+
   clusterSummary() {
     const summary = {};
     for (const wid of this._workers.keys()) {

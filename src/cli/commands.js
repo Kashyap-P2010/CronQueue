@@ -14,7 +14,7 @@ export function runCliCommand(argv) {
   const cmd = parsed.command;
   const reply = (obj, textOut) => ({ exitCode: 0, stdout: parsed.flags.quiet ? "" : (parsed.flags.json ? JSON.stringify(obj, null, 2) : textOut) });
 
-  if (cmd === "version") return reply({ name: "cronqueue", version: "0.9.0" }, "cronqueue v0.9.0");
+  if (cmd === "version") return reply({ name: "cronqueue", version: "1.0.0" }, "cronqueue v1.0.0");
   if (cmd === "shard-plan") {
     const partitions = Number(parsed.flags.partitions || 8);
     const workers = parsed.args.length ? parsed.args : ["w1", "w2"];

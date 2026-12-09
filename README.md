@@ -39,3 +39,7 @@ cronqueue status --dir ./.cronqueue
 cronqueue dlq replay --dir ./.cronqueue --json
 cronqueue compact --dir ./.cronqueue
 ```
+
+- Portable CRC-checksummed queue backup bundles (`exportQueueBundle` / `readQueueBundle`)
+- Execution span profiler (`TraceRecorder`) and DAG diagram exporters (`renderWorkflowMermaid`, `renderWorkflowDot`)
+- Consistent hash shard coordinator (`ShardCoordinator`) and holiday blackout windows (`CalendarWindow`)

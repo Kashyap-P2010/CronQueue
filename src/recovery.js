@@ -164,3 +164,11 @@ export class JournaledQueue extends JobQueue {
 }
 
 
+
+export const RECOVERY_OUTCOME_TAGS = Object.freeze({
+  cleanFastBoot: "bootstrapCompletedWithoutPendingDelta",
+  walDeltaTailReplayed: "journalMutationsReconciledIntoMemory",
+  snapshotWatermarkMatched: "checkpointSequenceSynchronized",
+  corruptFrameSkipped: "trailingPartialRecordQuarantined",
+  orphanedLeaseRequeued: "expiredWorkerClaimReturnedToReadyHeap"
+});
