@@ -32,6 +32,12 @@ export class LockFile {
     return true;
   }
 
+  refresh(now = Date.now()) {
+    if (!this._held || !fs.existsSync(this.lockPath)) return false;
+    fs.writeFileSync(this.lockPath, JSON.stringify({ pid: process.pid, acquiredAt: now }), "utf8");
+    return true;
+  }
+
   release() {
     if (!this._held) return false;
     if (fs.existsSync(this.lockPath)) {

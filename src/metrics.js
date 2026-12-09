@@ -37,6 +37,12 @@ export class MetricsCollector {
     if (val > entry.maxMs) entry.maxMs = val;
   }
 
+  reset() {
+    this._latencies.length = 0;
+    this._byJob.clear();
+    for (const k of Object.keys(this._counts)) this._counts[k] = 0;
+  }
+
   snapshot() {
     const sorted = this._latencies.slice().sort((a, b) => a - b);
     const total = sorted.reduce((acc, v) => acc + v, 0);
