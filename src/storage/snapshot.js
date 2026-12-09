@@ -39,3 +39,17 @@ export function readSnapshotSummary(filePath) {
   if (!data) return null;
   return { walSeq: data.walSeq, jobCount: data.jobs.length, deadCount: data.dead.length, savedAt: data.savedAt };
 }
+
+
+export function pruneTempSnapshots(dirPath) {
+  const target = path.resolve(dirPath);
+  if (!fs.existsSync(target)) return 0;
+  let removed = 0;
+  for (const name of fs.readdirSync(target)) {
+    if (name.includes(".snap.json.tmp.")) {
+      fs.unlinkSync(path.join(target, name));
+      removed += 1;
+    }
+  }
+  return removed;
+}

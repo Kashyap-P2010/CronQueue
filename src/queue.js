@@ -1,6 +1,6 @@
 import { MinHeap } from "./heap.js";
 import { JOB_STATUSES, createJobRecord, transitionJob } from "./job.js";
-import { CronSchedule } from "./cron/schedule.js";
+import { CronRegistry } from "./scheduler.js";
 import { computeBackoff, canRetryJob } from "./retry.js";
 import { DeadLetterQueue } from "./dlq.js";
 import { EventBus } from "./events.js";
@@ -31,7 +31,7 @@ export class JobQueue {
     this.middleware = new MiddlewareChain();
     this.metrics = opts.metrics || new MetricsCollector();
     this._handlers = new Map();
-    this._schedules = new Map();
+    this._registry = new CronRegistry((n, p, o) => this.enqueue(n, p, o), (id) => this.cancel(id), (k) => this._findByDedup(k));
     this._readyHeap = new MinHeap(compareReady, (j) => j.id);
     this._delayedHeap = new MinHeap((a, b) => (a.runAt - b.runAt) || compareReady(a, b), (j) => j.id);
     this._seq = 0;
@@ -56,49 +56,19 @@ export class JobQueue {
   }
 
   schedule(name, cronExpr, payload = {}, opts = {}) {
-    if (!name || typeof name !== "string") {
-      throw new Error("[CronQueue] schedule() requires a non-empty job name");
-    }
-    const overlap = opts.overlap || "skip";
-    if (!["skip", "queue", "replace"].includes(overlap)) {
-      throw new Error(`[CronQueue] Invalid overlap policy: '${overlap}'`);
-    }
-    const sched = new CronSchedule(cronExpr, opts);
-    const now = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
-    const firstAt = sched.nextRun(now).getTime();
-    const entry = { name, sched, payload, opts, overlap, nextRunAt: firstAt };
-    this._schedules.set(name, entry);
-    return entry;
+    return this._registry.register(name, cronExpr, payload, opts);
   }
 
   unschedule(name) {
-    return this._schedules.delete(name);
+    return this._registry.unregister(name);
+  }
+
+  listSchedules() {
+    return this._registry.list();
   }
 
   tickSchedules(now = Date.now()) {
-    const triggered = [];
-    for (const entry of this._schedules.values()) {
-      if (now < entry.nextRunAt) continue;
-      const key = `cron:${entry.name}`;
-      const existing = this._findByDedup(key);
-      let shouldEnqueue = true;
-
-      if (existing && (existing.status === JOB_STATUSES.QUEUED || existing.status === JOB_STATUSES.ACTIVE)) {
-        if (entry.overlap === "skip") {
-          shouldEnqueue = false;
-        } else if (entry.overlap === "replace" && existing.status === JOB_STATUSES.QUEUED) {
-          this.cancel(existing.id);
-        }
-      }
-
-      if (shouldEnqueue) {
-        const jobOpts = { ...entry.opts, runAt: entry.nextRunAt, now };
-        if (entry.overlap !== "queue") jobOpts.dedupKey = key;
-        triggered.push(this.enqueue(entry.name, entry.payload, jobOpts));
-      }
-      entry.nextRunAt = entry.sched.nextRun(now).getTime();
-    }
-    return triggered;
+    return this._registry.tick(now, this._calendarWindow ? (d) => this._calendarWindow.isBlocked(d) : null);
   }
 
   _findByDedup(key) {
