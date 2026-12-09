@@ -1,6 +1,7 @@
 import { MinHeap } from "./heap.js";
 import { JOB_STATUSES, createJobRecord, transitionJob } from "./job.js";
 import { CronRegistry } from "./scheduler.js";
+import { WorkerPool } from "./worker_pool.js";
 import { computeBackoff, canRetryJob } from "./retry.js";
 import { DeadLetterQueue } from "./dlq.js";
 import { EventBus } from "./events.js";
@@ -24,7 +25,7 @@ export class JobQueue {
     this.priorityBoostMs = opts.priorityBoostMs ? Math.max(10, Number(opts.priorityBoostMs)) : 0;
     this._byId = new Map();
     this._activeDedup = new Map();
-    this._activeControllers = new Map();
+    this._pool = new WorkerPool({ concurrency: conc });
     this.dlq = new DeadLetterQueue({ maxSize: opts.dlqMaxSize || 500 });
     this.limiter = opts.limiter || null;
     this.events = opts.events || new EventBus();
@@ -35,7 +36,7 @@ export class JobQueue {
     this._readyHeap = new MinHeap(compareReady, (j) => j.id);
     this._delayedHeap = new MinHeap((a, b) => (a.runAt - b.runAt) || compareReady(a, b), (j) => j.id);
     this._seq = 0;
-    this._activeCount = 0;
+
     this._running = false;
     this._paused = false;
     this._timer = null;
@@ -170,8 +171,7 @@ export class JobQueue {
   cancel(id) {
     const job = this._requireJob(id);
     if (job.status === JOB_STATUSES.ACTIVE) {
-      const ac = this._activeControllers.get(id);
-      if (ac) ac.abort(new Error("[CronQueue] Job cancelled while running"));
+      this._pool.abortRunning(id, new Error("[CronQueue] Job cancelled while running"));
       return true;
     }
     if (job.status !== JOB_STATUSES.QUEUED) return false;
@@ -255,7 +255,7 @@ export class JobQueue {
   }
 
   async drain() {
-    if (this._activeCount === 0 && this.size() === 0) return;
+    if (this._pool.activeCount() === 0 && this.size() === 0) return;
     return new Promise((resolve) => {
       this._drainWaiters.push(resolve);
     });
@@ -272,7 +272,7 @@ export class JobQueue {
   _pump() {
     if (!this._running || this._paused) return;
     const now = Date.now();
-    while (this._activeCount < this.concurrency) {
+    while (this._pool.hasCapacity()) {
       const job = this.next(now);
       if (!job) break;
       this._runJob(job);
@@ -302,51 +302,26 @@ export class JobQueue {
       this._checkDrain();
       return;
     }
-    this._activeCount += 1;
-    const ac = new AbortController();
-    this._activeControllers.set(job.id, ac);
-    let timeoutHandle = null;
-    try {
-      const ctx = { job, signal: ac.signal };
-      const execPromise = this.middleware.execute(ctx, () => handler(job, ctx));
-      let out;
-      if (job.timeoutMs > 0) {
-        out = await Promise.race([
-          execPromise,
-          new Promise((_, reject) => {
-            timeoutHandle = setTimeout(() => {
-              const err = new Error(`[CronQueue] Job '${job.name}' timed out after ${job.timeoutMs}ms`);
-              ac.abort(err);
-              reject(err);
-            }, job.timeoutMs);
-          })
-        ]);
-      } else {
-        out = await execPromise;
+    await this._pool.dispatch(job, handler, this.middleware, {
+      onComplete: (doneJob, out) => this.complete(doneJob.id, out),
+      onError: (errJob, err, wasAborted) => {
+        if (wasAborted && errJob.status !== JOB_STATUSES.CANCELLED && String(err.message || err).includes("cancelled")) {
+          errJob.finishedAt = Date.now();
+          if (errJob.dedupKey) this._activeDedup.delete(errJob.dedupKey);
+          transitionJob(errJob, JOB_STATUSES.CANCELLED, { error: err.message }, errJob.finishedAt);
+        } else {
+          this.fail(errJob.id, err);
+        }
+      },
+      onSettled: () => {
+        if (this._running && !this._paused) this._pump();
+        this._checkDrain();
       }
-      if (ac.signal.aborted) {
-        throw ac.signal.reason || new Error("[CronQueue] Job aborted");
-      }
-      this.complete(job.id, out);
-    } catch (err) {
-      if (ac.signal.aborted && job.status !== JOB_STATUSES.CANCELLED && String(err.message || err).includes("cancelled")) {
-        job.finishedAt = Date.now();
-        if (job.dedupKey) this._activeDedup.delete(job.dedupKey);
-        transitionJob(job, JOB_STATUSES.CANCELLED, { error: err.message }, job.finishedAt);
-      } else {
-        this.fail(job.id, err);
-      }
-    } finally {
-      if (timeoutHandle) clearTimeout(timeoutHandle);
-      this._activeControllers.delete(job.id);
-      this._activeCount -= 1;
-      if (this._running && !this._paused) this._pump();
-      this._checkDrain();
-    }
+    });
   }
 
   _checkDrain() {
-    if (this._activeCount === 0 && this.size() === 0 && this._drainWaiters.length > 0) {
+    if (this._pool.activeCount() === 0 && this.size() === 0 && this._drainWaiters.length > 0) {
       const waiters = this._drainWaiters.splice(0, this._drainWaiters.length);
       for (const resolve of waiters) resolve();
     }
