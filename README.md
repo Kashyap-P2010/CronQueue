@@ -10,8 +10,9 @@ Zero-dependency embedded job queue, 5/6-field cron scheduler, rate limiter, CRC-
 - Append-only CRC32 WAL journal, atomic checkpoint compaction, stalled-lease reaper, and cooperative lockfiles
 - DAG workflow runner (`failFast` / `continueIndependent`, `runIf`, `joinMode: "any"`, reverse rollback hooks, pause/resume)
 - Event bus, onion middleware hooks, latency percentiles (`p50`/`p95`/`p99`), Prometheus output, and `cronqueue` CLI
+- Demo (idk what to tell js check it out)
 
-## Quick Start
+## Quick Start (prefer u do the demo instead, this is kinda for production usage)
 
 ```javascript
 import { createQueue, createWorkflow } from "cronqueue";
@@ -43,3 +44,10 @@ cronqueue compact --dir ./.cronqueue
 - Portable CRC-checksummed queue backup bundles (`exportQueueBundle` / `readQueueBundle`)
 - Execution span profiler (`TraceRecorder`) and DAG diagram exporters (`renderWorkflowMermaid`, `renderWorkflowDot`)
 - Consistent hash shard coordinator (`ShardCoordinator`) and holiday blackout windows (`CalendarWindow`)
+
+
+## Demo
+unzip the demo from releases!
+heres how to run demo shortly:
+do node demo.mjs or npm run demo
+follow what the demo says in your terminal
